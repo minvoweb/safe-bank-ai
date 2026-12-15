@@ -23,6 +23,8 @@ import io
 import os
 import re
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import ExifTags, Image, ImageChops, ImageFilter, ImageOps
@@ -244,6 +246,65 @@ def screen_noise_stats(img: Image.Image) -> tuple[float, float]:
     return (exact + near) / total, exact / max(exact + near, 1)
 
 
+def forensic_map(img: Image.Image, block: int = 16) -> dict:
+    """Bản đồ vùng nghi bị chỉnh sửa, ghép từ 2 phép đo theo từng ô 16×16 (ảnh thu nhỏ tối đa 800px):
+      - ELA chuẩn hóa theo độ chi tiết của ô (ô nhiều chữ/cạnh vốn có ELA cao, nên chia cho năng lượng cạnh);
+      - nhiễu nền (phần dư sau khi làm mờ) chuẩn hóa tương tự.
+    Ô lệch mạnh so với trung vị của ảnh (độ lệch chuẩn hóa > 3,5) được tô đỏ. Đây là vùng CẦN XEM BẰNG MẮT, không phải kết luận."""
+    rgb = img.convert("RGB")
+    rgb.thumbnail((800, 800))
+    buf = io.BytesIO()
+    rgb.save(buf, "JPEG", quality=90)
+    ela = np.asarray(ImageChops.difference(rgb, Image.open(io.BytesIO(buf.getvalue())))).astype(np.float32).max(axis=2)
+    g = np.asarray(rgb.convert("L")).astype(np.float32)
+    gx = np.abs(np.diff(g, axis=1, append=g[:, -1:]))
+    gy = np.abs(np.diff(g, axis=0, append=g[-1:, :]))
+    grad = gx + gy
+    blur = (g + np.roll(g, 1, 0) + np.roll(g, -1, 0) + np.roll(g, 1, 1) + np.roll(g, -1, 1)) / 5
+    resid = np.abs(g - blur)
+    h, w = (g.shape[0] // block) * block, (g.shape[1] // block) * block
+    if h < block * 4 or w < block * 4:
+        return {"image": None, "suspicious_pct": 0.0, "noise_inconsistency": 0.0, "blocks": 0}
+
+    def bmean(a):
+        return a[:h, :w].reshape(h // block, block, w // block, block).mean(axis=(1, 3))
+    e, gr, rs = bmean(ela), bmean(grad), bmean(resid)
+    textured = gr > 2.0  # bỏ qua ô phẳng hoàn toàn (nền một màu) – không có thông tin
+    textured[0, :] = textured[-1, :] = False  # bỏ viền ảnh (phép làm mờ cuộn vòng gây sai số ở mép)
+    textured[:, 0] = textured[:, -1] = False
+    ratio_e = e / (gr + 4.0)
+    ratio_n = rs / (gr + 4.0)
+
+    def robust_z(a):
+        v = a[textured]
+        if v.size < 20:
+            return np.zeros_like(a)
+        med = np.median(v)
+        mad = np.median(np.abs(v - med)) * 1.4826 + 1e-6
+        return (a - med) / mad
+    z = np.maximum(robust_z(ratio_e), np.abs(robust_z(ratio_n))) * textured
+    hot = z > 8
+    # bỏ ô lẻ loi: chỉ giữ ô có ít nhất 1 ô nóng kề bên (vùng chỉnh sửa thường liền mạch)
+    pad = np.pad(hot, 1)
+    neigh = sum(np.roll(np.roll(pad, dy, 0), dx, 1) for dy in (-1, 0, 1) for dx in (-1, 0, 1))[1:-1, 1:-1] - hot
+    hot = hot & (neigh >= 1)
+    pct = float(hot.sum() / max(textured.sum(), 1))
+    zn = robust_z(ratio_n)[textured]
+    noise_incons = float(np.mean(np.abs(zn) > 8)) if zn.size else 0.0
+    # ảnh minh họa: ảnh gốc làm mờ + ô đỏ
+    base = rgb.crop((0, 0, w, h)).convert("L").convert("RGB")
+    over = np.asarray(base).astype(np.float32) * 0.7
+    # lớp ELA mờ (màu vàng) để người xem tự so sánh độ "sáng" giữa các vùng
+    ela_c = np.clip(ela[:h, :w] / max(float(np.percentile(ela, 99.5)), 1.0), 0, 1)[..., None]
+    over = over * (1 - 0.45 * ela_c) + np.array([255, 200, 0]) * 0.45 * ela_c
+    mask = np.kron(hot, np.ones((block, block))).astype(bool)
+    over[mask] = over[mask] * 0.35 + np.array([255, 30, 30]) * 0.65
+    out = io.BytesIO()
+    Image.fromarray(over.astype(np.uint8)).save(out, "JPEG", quality=80)
+    return {"image": "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode(), "suspicious_pct": round(pct, 3),
+            "noise_inconsistency": round(noise_incons, 3), "blocks": int(textured.sum())}
+
+
 def analyze_pixels(img: Image.Image, fmt: str):
     signals, safe, metrics = [], [], {}
     w, h = img.size
@@ -354,14 +415,36 @@ ADVICE = {
 }
 
 
+_pool = ThreadPoolExecutor(4)
+
+
+def _vision_bytes(img: Image.Image) -> tuple[bytes, str]:
+    """Gửi ảnh đã thu nhỏ (≤1280px) cho Groq: nhanh hơn nhiều so với ảnh gốc vài MB."""
+    v = img.convert("RGB")
+    v.thumbnail((1280, 1280))
+    b = io.BytesIO()
+    v.save(b, "JPEG", quality=88)
+    return b.getvalue(), "image/jpeg"
+
+
 def analyze_image(raw: bytes, use_vision: bool = True) -> dict:
+    t0 = time.time()
     img = Image.open(io.BytesIO(raw))
     fmt = img.format or "?"
     img.load()
+    work = img.copy()
+    if max(work.size) > 1600:  # thu nhỏ một lần cho các phép đo điểm ảnh (giữ nguyên kích thước gốc để báo cáo)
+        work.thumbnail((1600, 1600))
+    # chạy song song: Groq (mạng) + mô hình học sâu + các phép đo điểm ảnh
+    f_vis = _pool.submit(vision_review, *_vision_bytes(img)) if use_vision else None
+    f_model = _pool.submit(_model_probability, work)
+    f_map = _pool.submit(forensic_map, work)
     meta = analyze_metadata(img, raw)
-    pix = analyze_pixels(img, fmt)
-    model_p, model_note = _model_probability(img)
-    vis = vision_review(raw, Image.MIME.get(fmt, "image/png")) if use_vision else None
+    pix = analyze_pixels(work, fmt)
+    pix["metrics"]["Kích thước"] = f"{img.size[0]}×{img.size[1]}"
+    model_p, model_note = f_model.result()
+    fmap = f_map.result()
+    vis = f_vis.result() if f_vis else None
 
     heuristic = pix["score"] + (0.1 if any("EXIF" in s["message"] for s in meta["signals"]) else 0)
     if meta["camera"]:
@@ -423,6 +506,24 @@ def analyze_image(raw: bytes, use_vision: bool = True) -> dict:
     else:
         verdict = "Chưa xác định – chưa đủ bằng chứng để kết luận ảnh thật hay giả"
 
+    edit_checks, ai_checks = build_checklists(meta, pix, fmap, vis, model_p, img, fmt)
+    n_edit = sum(c["status"] == "Có dấu hiệu" for c in edit_checks)
+    n_ai = sum(c["status"] == "Có dấu hiệu" for c in ai_checks)
+    if meta["edited"] or n_edit >= 2:
+        edit_verdict = ("Có dấu hiệu chỉnh sửa", "high")
+    elif n_edit == 1:
+        edit_verdict = ("Có 1 dấu hiệu cần xem kỹ – chưa đủ kết luận ảnh bị sửa", "medium")
+    else:
+        edit_verdict = ("Không thấy dấu hiệu chỉnh sửa rõ ràng (không có nghĩa ảnh chắc chắn nguyên gốc)", "low")
+    if meta["strong_ai"] or (model_p is not None and model_p >= 0.8) or n_ai >= 3:
+        ai_verdict = ("Có dấu hiệu ảnh do AI tạo", "high")
+    elif n_ai >= 1:
+        ai_verdict = (f"Có {n_ai} dấu hiệu nghi do AI tạo – cần xác minh thêm", "medium")
+    elif meta["camera"]:
+        ai_verdict = ("Không thấy dấu hiệu AI; có thông tin máy chụp thật", "low")
+    else:
+        ai_verdict = ("Không thấy dấu hiệu AI rõ ràng – nhưng chưa xác nhận được nguồn gốc", "low")
+
     advice = list(ADVICE[code])
     if pix["doc_like"] or (vis and vis["is_document"]):
         advice.insert(0, "Ảnh giống hóa đơn / ảnh chụp màn hình giao dịch: dùng chế độ “Ảnh hóa đơn chuyển khoản” để kiểm tra số tiền, "
@@ -436,4 +537,58 @@ def analyze_image(raw: bytes, use_vision: bool = True) -> dict:
         "screen_noise": bool(pix["screen_noise"]),
         "metadata": {"Định dạng": fmt, **meta["info"]}, "metrics": pix["metrics"], "ela_image": pix["ela"],
         "edited_software": meta["edited"], "ai_metadata": meta["strong_ai"],
+        "edit_verdict": {"text": edit_verdict[0], "level": edit_verdict[1]}, "ai_verdict": {"text": ai_verdict[0], "level": ai_verdict[1]},
+        "edit_checks": edit_checks, "ai_checks": ai_checks, "heatmap_image": fmap["image"],
+        "suspicious_area_pct": fmap["suspicious_pct"], "elapsed_ms": int((time.time() - t0) * 1000),
     }
+
+
+OK, BAD, NA, LOOK = "Không thấy dấu hiệu", "Có dấu hiệu", "Không áp dụng / chưa kiểm tra", "Cần xem bằng mắt"
+
+
+def build_checklists(meta, pix, fmap, vis, model_p, img, fmt):
+    m = pix["metrics"]
+    exif = img.getexif() if hasattr(img, "getexif") else {}
+    dt_mod, dt_orig = exif.get(306), None
+    try:
+        dt_orig = exif.get_ifd(0x8769).get(36867)
+    except Exception:  # noqa: BLE001
+        pass
+    edit = [
+        {"code": "E1", "name": "Phần mềm chỉnh sửa trong metadata", "status": BAD if meta["edited"] else OK,
+         "detail": meta["info"].get("Phần mềm", "Không ghi nhận Photoshop, Canva, PicsArt…")},
+        {"code": "E2", "name": "Thời gian sửa file khác thời gian chụp",
+         "status": NA if not (dt_mod and dt_orig) else (BAD if str(dt_mod) != str(dt_orig) else OK),
+         "detail": f"chụp {dt_orig}, sửa {dt_mod}" if dt_mod and dt_orig else "Không có đủ hai mốc thời gian trong EXIF"},
+        {"code": "E3", "name": "Mức nén (ELA) đồng đều trên toàn ảnh",
+         "status": (BAD if m.get("Độ lệch ELA", 0) > 1.1 else OK) if fmt == "JPEG" else NA,
+         "detail": f"độ lệch ELA {m.get('Độ lệch ELA')} (ngưỡng 1,1)" if fmt == "JPEG" else "Chỉ áp dụng cho ảnh JPEG"},
+        {"code": "E4", "name": "Nhiễu nền nhất quán giữa các vùng",
+         "status": BAD if fmap["noise_inconsistency"] > 0.02 else OK if fmap["blocks"] else NA,
+         "detail": f"{fmap['noise_inconsistency']*100:.1f}% ô có nhiễu lệch hẳn phần còn lại (ngưỡng 2%)"},
+        {"code": "E5", "name": "Bản đồ vùng cần xem kỹ (chỉ báo phụ)", "status": LOOK if fmap["suspicious_pct"] >= 0.015 else OK if fmap["blocks"] else NA,
+         "detail": f"{fmap['suspicious_pct']*100:.1f}% vùng chi tiết bị tô đỏ. Chữ to, logo trên ảnh chụp màn hình cũng có thể bị tô – hãy so vùng đỏ với số tiền, tên, mã giao dịch. Không dùng riêng chỉ báo này để kết luận."},
+        {"code": "E6", "name": "AI thị giác (Groq) thấy dấu hiệu sửa",
+         "status": NA if not vis else (BAD if vis["edit_cues"] else OK), "detail": "; ".join(vis["edit_cues"]) if vis and vis["edit_cues"] else ("Cần GROQ_API_KEY" if not vis else "Không thấy font, căn lề, màu nền bất thường")},
+    ]
+    doc = pix["doc_like"]
+    ai = [
+        {"code": "A1", "name": "Dấu vân tay công cụ AI trong file (C2PA, IPTC, thông số Stable Diffusion)", "status": BAD if meta["strong_ai"] else OK,
+         "detail": "Có ghi nhận công cụ AI" if meta["strong_ai"] else "Không có"},
+        {"code": "A2", "name": "Thông tin máy chụp thật (EXIF)", "status": OK if meta["camera"] else NA,
+         "detail": meta["info"].get("Thiết bị", "Không có EXIF máy chụp – ảnh qua Zalo/Facebook cũng bị xóa, nên không tính là dấu hiệu AI")},
+        {"code": "A3", "name": "Nền ảnh chụp màn hình phẳng tuyệt đối" if doc else "Nhiễu cảm biến tự nhiên",
+         "status": (BAD if pix["screen_noise"] else OK) if doc else (BAD if m.get("Độ nhiễu cảm biến", 9) < 1.2 else OK),
+         "detail": (f"{m.get('Ô nền một màu tuyệt đối', 0)*100:.0f}% ô nền một màu tuyệt đối (ảnh chụp màn hình thật thường > 80%)" if doc
+                    else f"độ nhiễu {m.get('Độ nhiễu cảm biến')} (ảnh AI thường < 1,2)")},
+        {"code": "A4", "name": "Phổ tần số không có đỉnh lặp lại", "status": BAD if m.get("Đỉnh phổ tần số", 0) > 14 else OK,
+         "detail": f"chỉ số {m.get('Đỉnh phổ tần số')} (ngưỡng 14)"},
+        {"code": "A5", "name": "Kích thước không trùng mặc định công cụ AI",
+         "status": BAD if any("Kích thước" in x["message"] for x in pix["signals"]) else OK, "detail": m.get("Kích thước", "")},
+        {"code": "A6", "name": "Mô hình học sâu phát hiện ảnh AI",
+         "status": NA if model_p is None else (BAD if model_p >= 0.5 else OK),
+         "detail": "Chưa cài (tùy chọn, chạy trên laptop)" if model_p is None else f"{model_p*100:.0f}% khả năng ảnh AI"},
+        {"code": "A7", "name": "AI thị giác (Groq) thấy chi tiết bất thường",
+         "status": NA if not vis else (BAD if vis["ai_cues"] else OK), "detail": "; ".join(vis["ai_cues"]) if vis and vis["ai_cues"] else ("Cần GROQ_API_KEY" if not vis else "Không thấy chữ méo, tay/ngón biến dạng, logo sai")},
+    ]
+    return edit, ai

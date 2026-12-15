@@ -539,3 +539,20 @@ def analyze_statement(raw: bytes, filename: str, content_type: str, extra: dict 
         main_tx = max(txs, key=lambda t: t["amount"])
         res["bill_check"] = check_bill(raw, main_tx, info)
     return res
+
+
+def image_to_text(raw: bytes, mime: str = "image/png") -> tuple[str, str]:
+    """Chép lại chữ trong ảnh chụp màn hình (trang MXH, tin nhắn). Trả (văn bản, nguồn đọc)."""
+    if GROQ_API_KEY:
+        payload = {"model": GROQ_VISION_MODEL, "temperature": 0, "max_tokens": 1500, "messages": [{"role": "user", "content": [
+            {"type": "text", "text": "Chép lại NGUYÊN VĂN toàn bộ chữ nhìn thấy trong ảnh (tên trang, bài đăng, bình luận, tin nhắn, số điện thoại, số tài khoản, đường link), mỗi khối một dòng. Không bình luận, không thêm chữ không có trong ảnh."},
+            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{base64.b64encode(raw).decode()}"}}]}]}
+        req = urllib.request.Request(GROQ_CHAT_URL, data=json.dumps(payload).encode(), method="POST", headers={
+            "Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json", "User-Agent": "safe-bank-ai/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                content = json.loads(r.read())["choices"][0]["message"]["content"] or ""
+            return re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip(), f"Groq {GROQ_VISION_MODEL}"
+        except Exception:  # noqa: BLE001
+            pass
+    return _local_ocr(raw), "EasyOCR (trên máy)"

@@ -144,6 +144,13 @@ def _load_file(path: str) -> list[dict]:
             for line in f:
                 if line.strip():
                     c = json.loads(line)
+                    if c.get("stages"):  # thư viện kịch bản (14_thu_vien_kich_ban.jsonl)
+                        txt = (f"Kịch bản {c['id']}: {c['title']} ({c.get('category','')}). Diễn biến: {' '.join(c['stages'])} "
+                               f"Câu thoại điển hình: {' | '.join(c.get('lines', []))} Điểm mấu chốt: {' '.join(c.get('key_points', []))} "
+                               f"Cách xử lý: {' '.join(c.get('handling', []))} Nguồn: {'; '.join(c.get('sources', []))}")
+                        out.append({"source": name, "title": "Thư viện kịch bản lừa đảo", "heading": f"{c['id']} – {c['title']}", "text": txt,
+                                    "domains": classify(txt, c.get("domains"))})
+                        continue
                     txt = (f"Tình huống {c.get('id','')}: {c.get('title','')}. {c.get('description','')} Dấu hiệu: "
                            f"{', '.join(c.get('indicators', []))}. Mức rủi ro: {c.get('risk','')}. Cách xử lý: {c.get('action','')}")
                     out.append({"source": name, "title": "Tình huống mẫu", "heading": c.get("title", ""), "text": txt,

@@ -145,9 +145,9 @@ SAFE_RULES = [
 
 
 # Câu phủ định kiểu "ngân hàng KHÔNG BAO GIỜ yêu cầu cung cấp OTP" là lời nhắc an toàn, không phải dấu hiệu lừa đảo.
-NEGATION_RE = re.compile(r"(khong (bao gio |he |duoc )?|dung (bao gio )?|tuyet doi khong |chang bao gio |ko )"
+NEGATION_RE = re.compile(r"\b(khong (bao gio |he |duoc )?|(?<!ung )(?<!su )(?<!tin )dung (bao gio )?|tuyet doi khong |chang bao gio |ko )"
                          r"(yeu cau|cung cap|hoi|xin|chia se|tiet lo|doc|gui|bam|cai|nhan vao|truy cap|chuyen)[^.!?\n]{0,60}"
-                         r"|(khong|ko|chang) (phai |can |he )?(thu|nop|dong|thanh toan|tra|mat|ton)( them)?( bat ky| bat cu)?( (khoan|dong|chi))? (phi|tien|le phi|thue|dong nao)[^.!?\n]{0,20}")
+                         r"|\b(khong|ko|chang) (phai |can |he )?(thu|nop|dong|thanh toan|tra|mat|ton)( them)?( bat ky| bat cu)?( (khoan|dong|chi))? (phi|tien|le phi|thue|dong nao)[^.!?\n]{0,20}")
 
 
 def neutralize_negations(t: str) -> str:

@@ -10,6 +10,7 @@ const TABS = [
   { id: "phone", label: "📱 Số điện thoại" },
   { id: "account", label: "🏦 Số tài khoản" },
   { id: "qr", label: "🔳 Mã QR" },
+  { id: "website", label: "🌐 Website" },
   { id: "social", label: "👥 Mạng xã hội" },
   { id: "email", label: "✉️ Email" },
 ] as const;
@@ -31,6 +32,9 @@ export default function LookupTabs() {
   const [result, setResult] = useState<RiskResult | null>(null);
 
   const [phone, setPhone] = useState("");
+  const [phoneCtx, setPhoneCtx] = useState("");
+  const [site, setSite] = useState("");
+  const [shot, setShot] = useState<File | null>(null);
   const [acc, setAcc] = useState({ account: "", bank: "", expected_name: "", shown_name: "" });
   const [qrFile, setQrFile] = useState<File | null>(null);
   const [qrText, setQrText] = useState("");
@@ -61,9 +65,18 @@ export default function LookupTabs() {
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (tab === "phone") run(() => postJSON("/api/check/phone", { phone }));
+    if (tab === "phone") run(() => postJSON("/api/check/phone", { phone, context: phoneCtx }));
+    if (tab === "website") run(() => postJSON("/api/check/website", { url: site }));
     if (tab === "account") run(() => postJSON("/api/check/account", acc));
-    if (tab === "social") run(() => postJSON("/api/check/social", { link: social, ...page }));
+    if (tab === "social") {
+      if (shot) {
+        const fd = new FormData();
+        fd.append("file", shot, shot.name);
+        fd.append("link", social);
+        Object.entries(page).forEach(([k, v]) => fd.append(k, v));
+        run(() => postForm("/api/check/social-image", fd));
+      } else run(() => postJSON("/api/check/social", { link: social, ...page }));
+    }
     if (tab === "email") run(() => postJSON("/api/check/email", mail));
     if (tab === "qr") {
       const fd = new FormData();
@@ -104,8 +117,13 @@ export default function LookupTabs() {
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="chip" onClick={() => setPhone("0123456789")}>Số có trong danh sách mẫu</button>
                 <button type="button" className="chip" onClick={() => setPhone("+1 202 555 0100")}>Số quốc tế</button>
-                <button type="button" className="chip" onClick={() => setPhone("0912345678")}>Số di động thường</button>
+                <button type="button" className="chip" onClick={() => { setPhone("0912345678"); setPhoneCtx(""); }}>Số di động thường</button>
+                <button type="button" className="chip" onClick={() => { setPhone("1900545413"); setPhoneCtx("Hiện số tổng đài, bảo tôi đọc mã OTP để hủy giao dịch lạ"); }}>Hiện số tổng đài nhưng xin OTP</button>
+                <button type="button" className="chip" onClick={() => { setPhone("0899123456"); setPhoneCtx("Xưng công an quận, bảo tôi chuyển tiền vào tài khoản tạm giữ"); }}>Số di động xưng công an</button>
               </div>
+              <label className="block text-sm font-semibold text-slate-700">Người gọi nói gì? (tùy chọn, giúp đánh giá chính xác hơn)
+                <textarea className={`${input} mt-1 h-20`} value={phoneCtx} onChange={(e) => setPhoneCtx(e.target.value)} placeholder="VD: tự xưng nhân viên ngân hàng, yêu cầu đọc mã vừa gửi về máy" />
+              </label>
             </>
           )}
 
@@ -153,6 +171,20 @@ export default function LookupTabs() {
             </>
           )}
 
+          {tab === "website" && (
+            <>
+              <label className="block text-sm font-semibold text-slate-700">Địa chỉ website cần kiểm tra
+                <input className={`${input} mt-1`} value={site} onChange={(e) => setSite(e.target.value)} placeholder="VD: vietcombank-xacthuc.top hoặc https://..." required />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="chip" onClick={() => setSite("vietcombank.com.vn")}>Website ngân hàng thật</button>
+                <button type="button" className="chip" onClick={() => setSite("vietcombank-xacthuc.top")}>Tên miền nhái ngân hàng</button>
+              </div>
+              <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">Hệ thống tra <b>ngày đăng ký tên miền</b> (RDAP; tên miền .vn dùng nhật ký chứng chỉ SSL công khai), <b>chứng chỉ SSL</b> (ai cấp, cấp khi nào),
+                <b> chuyển hướng</b> và <b>đọc nội dung trang</b>: có ô đòi OTP, mật khẩu, số thẻ không, có nhái thương hiệu ngân hàng không. Hệ thống chỉ đọc trang, không nhập gì vào trang.</p>
+            </>
+          )}
+
           {tab === "social" && (
             <>
               <label className="block text-sm font-semibold text-slate-700">Link trang / tài khoản mạng xã hội
@@ -168,9 +200,17 @@ export default function LookupTabs() {
               </div>
               <label className="block text-sm font-semibold text-slate-700">Nội dung bài đăng / tin nhắn của trang (tùy chọn, nên có)
                 <textarea className={`${input} mt-1 h-24`} value={page.content} onChange={(e) => setPage({ ...page, content: e.target.value })}
-                  placeholder="Dán nội dung trang đăng hoặc nhắn cho bạn. Hệ thống không tự truy cập Facebook." />
+                  placeholder="Dán vài bài đăng / tin nhắn của trang. Hệ thống cũng thử đọc phần công khai của trang, nhưng Facebook thường chặn." />
+              </label>
+              <label className="flex cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-3 text-sm hover:border-brand-500">
+                <span className="text-2xl">🖼️</span>
+                <span className="flex-1"><b>{shot ? shot.name : "Hoặc tải ảnh chụp màn hình trang / bài đăng"}</b>
+                  <span className="block text-xs text-slate-500">Facebook thường chặn đọc khi chưa đăng nhập: ảnh chụp giúp AI đọc được nội dung</span></span>
+                {shot && <button type="button" className="text-xs text-red-600" onClick={(e) => { e.preventDefault(); setShot(null); }}>Bỏ ảnh</button>}
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => setShot(e.target.files?.[0] ?? null)} />
               </label>
               <div className="flex flex-wrap gap-2">
+                <button type="button" className="chip" onClick={() => { setSocial("facebook.com/dautu.thongminh.vn"); setPage({ page_name: "Đầu tư thông minh", content: "Tham gia nhóm kín của chuyên gia, lãi 5% mỗi ngày. Nạp tối thiểu 2 triệu. Rút tiền trong 5 phút. Cam kết hoàn vốn 100%. Hôm qua anh Hùng lãi 30 triệu. Inbox để được hướng dẫn qua Telegram.", beneficiary: "" }); }}>Trang “đầu tư” nói toàn chuyện tiền</button>
                 <button type="button" className="chip" onClick={() => { setSocial("facebook.com/hotro.khachhang.nganhang24h"); setPage({ page_name: "", content: "", beneficiary: "" }); }}>Fanpage “hỗ trợ ngân hàng”</button>
                 <button type="button" className="chip" onClick={() => { setSocial("facebook.com/hotrothuhoitien.vn"); setPage({ page_name: "Hỗ trợ thu hồi tiền bị lừa", content: "Cam kết lấy lại 100% tiền bị lừa. Chị đóng phí hồ sơ 2 triệu và gửi mã OTP để bên em xác minh tài khoản.", beneficiary: "" }); }}>Trang “lấy lại tiền bị lừa”</button>
                 <button type="button" className="chip" onClick={() => { setSocial("facebook.com/shopgiaydep.sale"); setPage({ page_name: "Shop Giày Dép Sale", content: "Xả kho giảm 70% chỉ hôm nay, chuyển khoản trước giữ hàng gấp kẻo hết.", beneficiary: "NGUYEN VAN B" }); }}>Shop giá rẻ đòi cọc</button>
@@ -207,7 +247,8 @@ export default function LookupTabs() {
         {result ? (
           <RiskResultView
             result={result}
-            extra={(result as SocialExtra).breakdown ? <SocialPanel r={result as SocialExtra} /> : undefined}
+            extra={(result as SocialExtra).breakdown ? <SocialPanel r={result as SocialExtra} />
+              : (result as PhoneExtra).self_check ? <PhonePanel r={result as PhoneExtra} /> : undefined}
           />
         ) : (
           <EmptyResult text="Kết quả tra cứu sẽ hiển thị ở đây." />
@@ -217,11 +258,43 @@ export default function LookupTabs() {
   );
 }
 
-type SocialExtra = RiskResult & { points: number; breakdown: { group: string; points: number; evidence: string }[]; limits: string[] };
+type SocialExtra = RiskResult & {
+  points: number; breakdown: { group: string; points: number; evidence: string }[]; limits: string[];
+  topic_profile?: { sentences: number; money_sentences: number; money_ratio: number; topics: { topic: string; count: number; example: string }[] } | null;
+  image_text?: string; image_reader?: string;
+};
+type PhoneExtra = RiskResult & { self_check: string[] };
+
+function PhonePanel({ r }: { r: PhoneExtra }) {
+  return (
+    <div className="rounded-xl border border-slate-200 p-3 text-sm">
+      <h3 className="font-bold text-slate-900">Tra “chính chủ” và tự xác minh</h3>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-600">{r.self_check.map((x) => <li key={x}>{x}</li>)}</ul>
+    </div>
+  );
+}
 
 function SocialPanel({ r }: { r: SocialExtra }) {
+  const tp = r.topic_profile;
   return (
     <div className="space-y-3">
+      {tp && (
+        <div className="rounded-xl border border-slate-200 p-3 text-sm">
+          <h3 className="font-bold text-slate-900">Trang hay nói về điều gì? ({tp.money_sentences}/{tp.sentences} câu liên quan tới tiền)</h3>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-amber-500" style={{ width: `${Math.round(tp.money_ratio * 100)}%` }} /></div>
+          <ul className="mt-2 space-y-1">
+            {tp.topics.sort((a, b) => b.count - a.count).map((t) => (
+              <li key={t.topic} className="text-xs text-slate-700"><b>{t.topic}</b>: {t.count} câu{t.example && <span className="block italic text-slate-500">“{t.example}”</span>}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {r.image_text && (
+        <details className="rounded-xl border border-slate-200 p-3 text-xs">
+          <summary className="cursor-pointer font-semibold text-slate-700">Chữ đọc được từ ảnh ({r.image_reader})</summary>
+          <p className="mt-2 whitespace-pre-wrap text-slate-600">{r.image_text}</p>
+        </details>
+      )}
       <div>
         <h3 className="mb-2 text-sm font-bold text-slate-900">Điểm sàng lọc Fanpage: {r.points}/100</h3>
         {r.breakdown.length ? (

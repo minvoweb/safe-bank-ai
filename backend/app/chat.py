@@ -109,7 +109,7 @@ def run_tools(text: str) -> list[dict]:
         if p in seen:
             continue
         seen.add(p)
-        r = lookup.check_phone(p)
+        r = lookup.check_phone(p, text)
         tools.append({"tool": "Tra cứu số điện thoại", "value": r["db"]["value"], **_brief(r)})
     for m in ACCOUNT_CTX_RE.finditer(text):
         a = m.group(2)
@@ -156,6 +156,7 @@ def assess_situation(text: str, tools: list[dict]) -> dict | None:
     lv, code = level_of(score)
     return {"level": lv, "level_code": code, "score": round(score, 3), "reasons": list(dict.fromkeys(reasons))[:6],
             "advice": best["advice"], "scenarios": best.get("scenarios", [])[:2], "labels": best.get("labels", []),
+            "intent": best.get("intent"),
             "evidence": [x["evidence"] for x in best["signals"] if x.get("evidence")][:4]}
 
 
@@ -203,6 +204,12 @@ def _rule_reply(text: str, risk: dict | None, tools: list[dict], kb: list[dict],
         scen = f" – khớp kịch bản: {risk['scenarios'][0]}" if risk.get("scenarios") else ""
         parts.append(f"**Đánh giá:** {risk['level']} ({round(risk['score']*100)}/100, điểm minh họa){scen}")
         ev = [f"“{e}”" for e in risk.get("evidence", [])]
+        it = risk.get("intent") or {}
+        if it.get("elements"):
+            parts.append("**Phân tích ý đồ:** " + it["reasoning"])
+            m = (it.get("matches") or [None])[0]
+            if m and m.get("stages"):
+                parts.append(f"**Kịch bản {m['id']} thường diễn ra:**\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(m["stages"][:4], 1)))
         parts.append("**Bằng chứng:**\n" + "\n".join(f"- {r}" for r in risk["reasons"][:4]) + (f"\n- Cụm từ: {', '.join(ev)}" if ev else ""))
         for t in tools:
             line = f"- **{t['tool']}** `{t['value']}`: {t['level']}"

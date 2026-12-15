@@ -1,5 +1,5 @@
 "use client";
-import type { KnowledgeHit, RiskResult } from "@/lib/api";
+import type { Intent, KnowledgeHit, RiskResult } from "@/lib/api";
 
 const STYLE = {
   low: { bar: "bg-emerald-500", badge: "bg-emerald-100 text-emerald-800 border-emerald-300", title: "Chưa thấy dấu hiệu rủi ro rõ ràng", icon: "✓" },
@@ -112,6 +112,8 @@ export default function RiskResultView({ result, extra, titles }: { result: Risk
         {result.db && <DbLayer db={result.db} />}
         {result.info && Object.keys(result.info).some((k) => !k.startsWith("_")) && <InfoTable data={result.info} title="Thông tin nhận dạng" />}
 
+        {result.intent && (result.intent.elements.length > 0 || result.intent.assessment) && <IntentPanel it={result.intent} />}
+
         {(!!result.scenarios?.length || !!result.labels?.length) && (
           <div className="rounded-xl border border-slate-200 p-3 text-sm">
             {!!result.scenarios?.length && (
@@ -187,6 +189,53 @@ export default function RiskResultView({ result, extra, titles }: { result: Risk
           </ul>
         </div>
       </div>
+    </div>
+  );
+}
+
+
+const GROUP_ORDER = ["Người yêu cầu tự nhận", "Lời hứa", "Yêu cầu", "Áp lực"];
+
+export function IntentPanel({ it }: { it: Intent }) {
+  const m = it.matches[0];
+  return (
+    <div className="rounded-xl border border-brand-200 bg-brand-50/50 p-4 text-sm" data-testid="intent-panel">
+      <h3 className="font-bold text-navy">🧠 Phân tích ý đồ (không chỉ dò từ khóa)</h3>
+      {it.assessment && <p className="mt-2 font-semibold text-slate-800">{it.assessment}</p>}
+      <p className="mt-2 text-slate-700">{it.reasoning}</p>
+      {it.elements.length > 0 && (
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          {GROUP_ORDER.map((g) => {
+            const xs = it.elements.filter((e) => e.group_vi === g);
+            if (!xs.length) return null;
+            return (
+              <div key={g} className="rounded-lg bg-white p-2 ring-1 ring-slate-200">
+                <p className="text-xs font-semibold text-slate-500">{g}</p>
+                <ul className="mt-1 space-y-0.5">
+                  {xs.map((e) => <li key={e.code} className="text-xs text-slate-700">• {e.label}</li>)}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {it.evidence.length > 0 && (
+        <div className="mt-3">
+          <p className="text-xs font-semibold text-slate-500">Trích đoạn làm bằng chứng</p>
+          {it.evidence.map((q, i) => <blockquote key={i} className="mt-1 border-l-2 border-brand-400 pl-2 text-xs italic text-slate-600">“{q}”</blockquote>)}
+        </div>
+      )}
+      {m && (
+        <details className="mt-3 rounded-lg bg-white p-3 ring-1 ring-slate-200" open>
+          <summary className="cursor-pointer font-semibold text-slate-800">Kịch bản {m.complete ? "khớp" : "gần giống"}: {m.id} – {m.title}</summary>
+          <p className="mt-2 text-xs font-semibold text-slate-500">Kịch bản thường diễn ra</p>
+          <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-xs text-slate-600">{m.stages.map((x, i) => <li key={i}>{x}</li>)}</ol>
+          {!!m.key_points.length && <p className="mt-2 text-xs"><b>Điểm mấu chốt:</b> {m.key_points.join(" ")}</p>}
+          {!!m.handling.length && <p className="mt-1 text-xs"><b>Cách xử lý:</b> {m.handling.join(" ")}</p>}
+          {!!m.sources.length && <p className="mt-1 text-[11px] text-slate-400">Nguồn: {m.sources.join("; ")}</p>}
+        </details>
+      )}
+      <p className="mt-2 text-[11px] text-slate-400">Phân tích bởi: {it.engine}{it.confidence ? ` · độ chắc chắn ${it.confidence}` : ""}</p>
     </div>
   );
 }

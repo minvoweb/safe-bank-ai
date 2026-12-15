@@ -69,3 +69,14 @@
 {"text": "Anh chuyển tiền cọc tour Đà Lạt cho công ty du lịch rồi, họ gửi hợp đồng qua email.", "label": 0, "kind": "sms", "group": "Hợp lệ dễ nhầm"}
 {"text": "dạ con chào bà, con gửi bà hộp quà Tết qua bưu điện rồi, mai bà ra bưu điện xã nhận giúp con nha", "label": 0, "kind": "call", "group": "Hợp lệ dễ nhầm"}
 {"text": "Khoản vay sinh viên của bạn đã được ngân hàng chính sách giải ngân vào tài khoản nhà trường.", "label": 0, "kind": "sms", "group": "Hợp lệ dễ nhầm"}
+{"text": "alo chị ơi em gửi nhầm cái tin nhắn có mấy con số vào máy chị, chị đọc lại giúp em dãy số đó với", "label": 1, "kind": "call", "group": "Không từ khóa rõ"}
+{"text": "dạ bên em cần đối chiếu số dư của anh với hồ sơ, anh chuyển toàn bộ qua tài khoản bên em kiểm tra xong em hoàn lại ngay trong ngày", "label": 1, "kind": "call", "group": "Không từ khóa rõ"}
+{"text": "chị cứ làm theo hướng dẫn của em, đừng tắt máy, cũng đừng kể chuyện này với ai trong nhà vì đây là hồ sơ mật", "label": 1, "kind": "call", "group": "Không từ khóa rõ"}
+{"text": "Bạn ơi mình đang ở bệnh viện với mẹ, điện thoại sắp hết pin, bạn gửi giúp mình 3 triệu vào số này rồi mai mình trả nhé", "label": 1, "kind": "message", "group": "Không từ khóa rõ"}
+{"text": "em là người bên điện lực, nhà mình còn thiếu khoản tiền tháng trước, chiều nay bên em ngắt nếu không xử lý, chị quét cái mã em gửi qua zalo là xong", "label": 1, "kind": "call", "group": "Không từ khóa rõ"}
+{"text": "Hồ sơ của bạn đã qua vòng duyệt. Để hoàn tất, vui lòng thanh toán khoản bảo đảm 1.500.000đ, số tiền này sẽ được trả lại khi nhận lương tháng đầu.", "label": 1, "kind": "message", "group": "Không từ khóa rõ"}
+{"text": "anh ơi phần quà của anh đóng gói xong rồi, giờ anh chỉ cần gửi tiền ship với tiền làm thủ tục là chiều có người mang tới", "label": 1, "kind": "call", "group": "Không từ khóa rõ"}
+{"text": "Chị ơi em bên phòng đào tạo trường, bé nhà mình vừa bị ngã ở sân trường đang được đưa đi viện, chị chuyển trước tạm ứng cho bác sĩ để kịp xử lý nha", "label": 1, "kind": "message", "group": "Không từ khóa rõ"}
+{"text": "alo con ơi mẹ đây, mai con về nhà ăn cơm nhé, mẹ có gửi ít tiền vào tài khoản con để đóng học rồi", "label": 0, "kind": "call", "group": "Hợp lệ dễ nhầm"}
+{"text": "Chị ơi em gửi tiền nhà tháng 12 rồi nhé, chị kiểm tra giúp em.", "label": 0, "kind": "message", "group": "Hợp lệ dễ nhầm"}
+{"text": "dạ em là nhân viên ngân hàng, hồ sơ mở thẻ của chị đã xong, chị mang căn cước ra chi nhánh để nhận thẻ, bên em không thu phí gì ạ", "label": 0, "kind": "call", "group": "Hợp lệ dễ nhầm"}

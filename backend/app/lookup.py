@@ -14,7 +14,7 @@ import urllib.request
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
 
-from . import reports
+from . import intent, reports, webcheck
 from .analyzers import analyze_message, level_of, scenario_floor
 from .data_gen import LEGIT_DOMAINS
 from .features import TEXT_RULES, explain_url, extract_urls, match_text_rules, normalize_text
@@ -44,43 +44,133 @@ def _result(module: str, score: float, signals, safe, db_res=None, extra=None, a
 # ---------------------------------------------------------------------------
 # Số điện thoại
 # ---------------------------------------------------------------------------
-CARRIERS = [(r"^03[2-9]|^086|^09[678]", "Viettel"), (r"^07[06789]|^089|^09[03]", "MobiFone"),
-            (r"^08[1-58]|^09[14]", "VinaPhone"), (r"^05[2689]|^092", "Vietnamobile / Gmobile"),
-            (r"^099|^059", "Gmobile"), (r"^087", "iTel"), (r"^055", "Reddi")]
+# Đầu số di động (theo Wikipedia "Telephone numbers in Vietnam" và danh sách nhà mạng ảo – quantrimang.com).
+# Từ 2018 Việt Nam cho chuyển mạng giữ số, nên đầu số chỉ cho biết nhà mạng CẤP SỐ BAN ĐẦU.
+MOBILE_PREFIXES = {
+    "Viettel": ["032", "033", "034", "035", "036", "037", "038", "039", "086", "096", "097", "098"],
+    "VinaPhone": ["081", "082", "083", "084", "085", "088", "091", "094"],
+    "MobiFone": ["070", "076", "077", "078", "079", "089", "090", "093"],
+    "Vietnamobile": ["052", "056", "058", "092"],
+    "Gmobile": ["059", "099"],
+    "iTel (nhà mạng ảo, hạ tầng VinaPhone)": ["087"],
+    "Wintel (nhà mạng ảo, trước là Reddi, hạ tầng VinaPhone)": ["055"],
+}
+MVNO_NOTE = {"089": "Đầu 089 của MobiFone; nhà mạng ảo Local (ASIM) cũng dùng đầu số này trên hạ tầng MobiFone.",
+             "077": "Đầu 0777 còn được nhà mạng ảo VNSKY dùng trên hạ tầng MobiFone."}
+# Tổng đài chính thức hay bị mạo danh. Luôn đối chiếu thêm với số in sau thẻ / website chính thức.
+OFFICIAL_NUMBERS = {
+    "113": "Công an – cảnh sát phản ứng nhanh", "114": "Cứu hỏa, cứu nạn", "115": "Cấp cứu y tế", "111": "Tổng đài bảo vệ trẻ em",
+    "156": "Tổng đài tiếp nhận phản ánh cuộc gọi, tin nhắn lừa đảo, rác", "5656": "Đầu số nhận tin nhắn phản ánh tin nhắn/cuộc gọi rác, lừa đảo",
+    "18008098": "Tổng đài Viettel", "198": "Tổng đài Viettel", "18001091": "Tổng đài VinaPhone", "9191": "Tổng đài VinaPhone",
+    "18001090": "Tổng đài MobiFone", "9090": "Tổng đài MobiFone", "789": "Tổng đài Vietnamobile",
+    "1900545413": "Tổng đài Vietcombank", "19009247": "Tổng đài BIDV", "1900558868": "Tổng đài VietinBank",
+    "1900558818": "Tổng đài Agribank", "1800588822": "Tổng đài Techcombank", "1900545426": "Tổng đài MB Bank",
+    "1900545486": "Tổng đài ACB", "1900545415": "Tổng đài VPBank", "1900555588": "Tổng đài Sacombank", "1900585885": "Tổng đài TPBank",
+}
+# Đầu số quốc tế từng bị cảnh báo gọi nháy máy (Bộ TT&TT/Bộ Công Thương)
+WANGIRI_CODES = {"375": "Belarus", "371": "Latvia", "381": "Serbia", "563": "Chile (Valparaíso)", "370": "Lithuania", "255": "Tanzania",
+                 "243": "CH Congo", "232": "Sierra Leone", "882": "mạng vệ tinh quốc tế"}
+SELF_CHECK = [
+    "Nhà mạng KHÔNG công khai tên chủ thuê bao của người khác (thông tin thuê bao được pháp luật bảo vệ), nên không có công cụ hợp pháp nào tra được số này đã đăng ký chính chủ hay chưa và đứng tên ai. Trang/ứng dụng nào nói tra được tên chủ số người khác thì không đáng tin.",
+    "Chủ thuê bao tự kiểm tra số CỦA MÌNH: soạn TTTB <số CCCD> gửi 1414 (gửi từ chính số đó), hoặc vào ứng dụng My Viettel / My VNPT / My MobiFone.",
+    "Muốn biết người gọi là ai: gọi lại qua số tổng đài chính thức của tổ chức họ tự xưng (số in sau thẻ, trên website), KHÔNG gọi lại số vừa gọi đến.",
+    "Màn hình hiện đúng số tổng đài hay đúng tên người thân vẫn có thể bị giả mạo hiển thị. Căn cứ vào NỘI DUNG yêu cầu (chuyển tiền, OTP, cài app) chứ không chỉ vào số.",
+]
 
 
-def check_phone(phone: str):
+def phone_info(p: str) -> dict:
+    """Phân loại số: di động / cố định / tổng đài / quốc tế / số ngắn, nhà mạng gốc theo đầu số."""
+    raw = p
+    p = re.sub(r"[^\d+]", "", p or "")
+    info: dict = {"Số đã chuẩn hóa": p}
+    if p.startswith("+84"):
+        p = "0" + p[3:]
+    elif p.startswith("0084"):
+        p = "0" + p[4:]
+    if p.startswith("+") or p.startswith("00"):
+        code = p.lstrip("+")[2:] if p.startswith("00") else p[1:]
+        cc = next((c for c in sorted(WANGIRI_CODES, key=len, reverse=True) if code.startswith(c)), None)
+        info.update({"Loại số": "Số quốc tế (mã nước khác +84)", "kind": "international",
+                     "Mã nước": "+" + (cc or code[:3]) + (f" – {WANGIRI_CODES[cc]}" if cc else ""), "wangiri": bool(cc)})
+        return info
+    if p in OFFICIAL_NUMBERS:
+        info.update({"Loại số": "Số tổng đài / khẩn cấp đã biết", "kind": "official", "Thuộc về": OFFICIAL_NUMBERS[p]})
+        return info
+    if re.fullmatch(r"1[89]00\d{4,6}", p):
+        info.update({"Loại số": "Tổng đài doanh nghiệp " + ("1800 (miễn phí cho người gọi)" if p.startswith("1800") else "1900 (người gọi trả cước)"),
+                     "kind": "hotline", "Thuộc về": "Chưa có trong danh sách tổng đài đã biết"})
+        return info
+    if re.fullmatch(r"\d{3,5}", p):
+        info.update({"Loại số": "Số ngắn / đầu số dịch vụ", "kind": "short"})
+        return info
+    if re.fullmatch(r"0\d{9}", p):
+        pre = p[:3]
+        carrier = next((c for c, ps in MOBILE_PREFIXES.items() if pre in ps), None)
+        if carrier:
+            info.update({"Loại số": "Di động (thuê bao cá nhân hoặc doanh nghiệp)", "kind": "mobile",
+                         "Nhà mạng cấp số (theo đầu số)": carrier,
+                         "Lưu ý chuyển mạng": "Số có thể đã chuyển mạng giữ số, nên nhà mạng hiện tại có thể khác."})
+            if pre in MVNO_NOTE:
+                info["Ghi chú đầu số"] = MVNO_NOTE[pre]
+            return info
+        if p.startswith("02"):
+            info.update({"Loại số": "Lỗi định dạng: số cố định phải có 11 chữ số (02x + 8 số)", "kind": "invalid"})
+            return info
+        info.update({"Loại số": "Đầu số chưa được cấp cho nhà mạng Việt Nam nào", "kind": "invalid"})
+        return info
+    if re.fullmatch(r"02\d{9}", p):
+        info.update({"Loại số": "Cố định (mã vùng " + p[:3] + ")", "kind": "landline"})
+        return info
+    info.update({"Loại số": "Không đúng định dạng số Việt Nam", "kind": "invalid"})
+    return info
+
+
+def check_phone(phone: str, context: str = ""):
     db_res = reports.lookup("phone", phone)
     p = db_res["value"]
     add, signals, safe = reports.db_signals(db_res, "Số điện thoại")
     s = add
-    info = {}
-    if p.startswith("+") or p.startswith("00"):
+    info = phone_info(phone)
+    kind = info.pop("kind")
+    wangiri = info.pop("wangiri", False)
+    ctx_codes = {h["code"] for h in match_text_rules(context)} if context else set()
+    asks = ctx_codes & {"otp", "credentials", "transfer", "fee_first", "remote_app", "pay_to_receive"}
+    claims_org = ctx_codes & {"impersonate_bank", "authority", "org_impersonation"}
+    if kind == "international":
+        s = max(s, 0.5 if wangiri else 0.4)
+        signals.append({"message": "Số gọi từ NƯỚC NGOÀI (bắt đầu bằng + hoặc 00 với mã nước khác 84)."
+                        + (" Mã nước này nằm trong danh sách từng bị cảnh báo gọi nháy máy: gọi lại có thể bị tính cước rất cao." if wangiri else
+                           " Ngân hàng, cơ quan nhà nước Việt Nam không gọi cho bạn từ số nước ngoài."), "evidence": info.get("Mã nước", "")})
+    elif kind == "invalid":
         s = max(s, 0.45)
-        signals.append({"message": f"Số gọi từ NƯỚC NGOÀI ({p[:4]}...). Kẻ gian hay dùng số quốc tế giả danh cơ quan, ngân hàng Việt Nam.",
-                        "evidence": p})
-        info["Loại số"] = "Quốc tế"
-    elif re.fullmatch(r"1[89]00\d{4,6}", p):
-        info["Loại số"] = "Tổng đài 1900/1800"
-        safe.append("Đầu số tổng đài doanh nghiệp. Vẫn nên đối chiếu với số in sau thẻ / trên website chính thức của ngân hàng.")
-    elif re.fullmatch(r"0\d{9}", p):
-        carrier = next((name for rx, name in CARRIERS if re.match(rx, p)), None)
-        if carrier:
-            info["Nhà mạng (theo đầu số)"] = carrier
-            info["Loại số"] = "Di động cá nhân"
-            signals.append({"message": "Đây là số di động cá nhân. Ngân hàng, công an, cơ quan nhà nước không dùng số di động cá nhân để yêu cầu chuyển tiền hay xin OTP.",
-                            "evidence": ""}) if s > 0 else None
-        elif p.startswith("02"):
-            info["Loại số"] = "Cố định"
-        else:
-            s = max(s, 0.4)
-            signals.append({"message": "Đầu số không thuộc nhà mạng Việt Nam hiện hành – có thể là số ảo / số giả mạo hiển thị.", "evidence": p})
-    elif re.fullmatch(r"02\d{9}", p):
-        info["Loại số"] = "Cố định"
-    else:
-        s = max(s, 0.4)
-        signals.append({"message": "Số điện thoại không đúng định dạng Việt Nam – có thể là số ảo hoặc bị giả mạo hiển thị.", "evidence": p})
-    return _result("phone_check", s if signals else 0.05, signals, safe, db_res, {"info": info})
+        signals.append({"message": f"{info['Loại số']}. Có thể là số ảo hoặc số bị giả mạo hiển thị (spoofing).", "evidence": p})
+    elif kind == "official":
+        safe.append(f"Đây là số {info['Thuộc về']} (theo danh sách công khai). Lưu ý: kẻ gian có thể giả mạo hiển thị số tổng đài; "
+                    "nếu cuộc gọi đòi OTP, mật khẩu hay chuyển tiền thì vẫn là lừa đảo – hãy cúp máy và tự gọi lại số này.")
+        if asks:
+            s = max(s, 0.6)
+            signals.append({"message": "Cuộc gọi hiện số tổng đài nhưng lại đòi OTP / chuyển tiền / cài ứng dụng – dấu hiệu giả mạo hiển thị số.", "evidence": context[:120]})
+    elif kind == "hotline":
+        safe.append("Đầu số tổng đài doanh nghiệp, nhưng chưa có trong danh sách tổng đài đã biết – đối chiếu với số in sau thẻ / trên website chính thức.")
+    elif kind == "mobile":
+        if claims_org:
+            s = max(s, 0.6)
+            signals.append({"message": "Người gọi xưng là ngân hàng / công an / cơ quan nhưng dùng số di động. Các tổ chức này liên hệ qua tổng đài chính thức và không yêu cầu chuyển tiền, OTP qua điện thoại.",
+                            "evidence": p})
+        if asks:
+            s = max(s, 0.55)
+            signals.append({"message": "Nội dung cuộc gọi/tin nhắn từ số này có yêu cầu chuyển tiền, OTP hoặc cài ứng dụng.", "evidence": context[:120]})
+    if context:
+        fl, sc = scenario_floor(ctx_codes)
+        if sc:
+            s = max(s, fl)
+            signals.append({"message": "Nội dung bạn kể khớp kịch bản: " + "; ".join(sc[:2]), "evidence": context[:120]})
+    info["Đăng ký chính chủ"] = "Không tra được với số của người khác (xem hướng dẫn bên dưới)"
+    info["Uy tín nhà mạng"] = ("Mọi nhà mạng trong danh sách đều được Nhà nước cấp phép; nhà mạng không quyết định số đó có lừa đảo hay không"
+                               if kind == "mobile" else "Không áp dụng")
+    if not signals:
+        s = max(s, 0.05)
+    return _result("phone_check", s, signals, safe, db_res, {"info": info, "self_check": SELF_CHECK})
 
 
 # ---------------------------------------------------------------------------
@@ -370,9 +460,46 @@ def _points_to_score(p: int) -> float:
     return round(min(0.98, 0.82 + (p - 75) / 100), 3)
 
 
-def check_social(link: str, page_name: str = "", content: str = "", beneficiary: str = ""):
+LOGIN_WALL = re.compile(r"log in|dang nhap|sign up|you must log in|log into facebook|create new account|tao tai khoan moi")
+
+
+def fetch_social_public(v: str) -> dict:
+    """Đọc phần CÔNG KHAI của trang (thẻ og:title/description, chữ hiển thị). Facebook/TikTok thường chặn khi chưa đăng nhập:
+    khi đó ghi rõ là không đọc được, không đoán."""
+    url = "https://" + v if not v.startswith("http") else v
+    page = webcheck.fetch(url)
+    if not page.get("ok"):
+        return {"ok": False, "reason": page.get("error") or "không tải được trang"}
+    html = page["html"]
+    meta = {}
+    for prop in ("og:title", "og:description", "description", "twitter:description"):
+        m = re.search(r'<meta[^>]+(?:property|name)=["\']' + re.escape(prop) + r'["\'][^>]*content=["\']([^"\']*)', html, re.I) or \
+            re.search(r'<meta[^>]+content=["\']([^"\']*)["\'][^>]*(?:property|name)=["\']' + re.escape(prop), html, re.I)
+        if m and m.group(1).strip():
+            meta[prop] = webcheck.unescape(m.group(1).strip())
+    text = webcheck.page_text(html)
+    parts = list(dict.fromkeys(meta.values()))
+    useful = " ".join(parts)
+    wall = bool(LOGIN_WALL.search(normalize_text(text[:3000]))) and len(useful) < 60
+    if wall:
+        return {"ok": False, "reason": "Trang yêu cầu đăng nhập nên không đọc được nội dung công khai", "meta": meta}
+    body = useful + "\n" + text[:8000]
+    return {"ok": len(body.strip()) > 40, "text": body.strip(), "meta": meta, "final_url": page.get("final_url"),
+            "reason": None if len(body.strip()) > 40 else "Trang gần như không có chữ công khai"}
+
+
+def check_social(link: str, page_name: str = "", content: str = "", beneficiary: str = "", fetch: bool = True, image_text: str = ""):
     """Kiểm tra Fanpage / tài khoản mạng xã hội theo "Hồ sơ nhận diện Fanpage có dấu hiệu lừa đảo".
-    Hệ thống KHÔNG truy cập Facebook: chỉ phân tích URL và nội dung người dùng dán vào."""
+    Nguồn nội dung: (1) phần công khai đọc được của trang, (2) nội dung người dùng dán, (3) chữ đọc từ ảnh chụp trang."""
+    pub = fetch_social_public(reports.normalize("social", link)) if fetch and link.strip() else {"ok": False, "reason": "không yêu cầu đọc trang"}
+    sources = []
+    if pub.get("ok"):
+        sources.append("nội dung công khai của trang")
+    if content.strip():
+        sources.append("nội dung bạn dán")
+    if image_text.strip():
+        sources.append("chữ đọc từ ảnh chụp trang")
+    content = "\n".join(x for x in [pub.get("text", "") if pub.get("ok") else "", content, image_text] if x.strip())
     db_res = reports.lookup("social", link)
     v = db_res["value"]
     add, signals, safe = reports.db_signals(db_res, "Tài khoản mạng xã hội")
@@ -438,6 +565,18 @@ def check_social(link: str, page_name: str = "", content: str = "", beneficiary:
         if SequenceMatcher(None, normalize_text(beneficiary), name_n).ratio() < 0.5:
             hit("G6", f"Tên người nhận tiền “{beneficiary}” không khớp tên trang “{page_name}” – cần lời giải thích/giấy tờ hợp lệ.", beneficiary)
 
+    profile = intent.topic_profile(content) if content.strip() else None
+    it = intent.rule_intent(content) if content.strip() else None
+    if it and it["matches"] and it["score"] >= 0.6:
+        m0 = it["matches"][0]
+        scen.append(f"{m0['id']} – {m0['title']}")
+        floor = max(floor, it["score"])
+        signals.append({"message": "Phân tích ý đồ: " + it["reasoning"], "evidence": "; ".join(it["evidence"][:2])})
+    if profile and profile["sentences"] >= 4 and profile["money_ratio"] >= 0.4:
+        top = ", ".join(t["topic"] for t in sorted(profile["topics"], key=lambda x: -x["count"])[:3])
+        signals.append({"message": f"Nội dung trang nói về tiền rất nhiều: {profile['money_sentences']}/{profile['sentences']} câu liên quan tới {top}.",
+                        "evidence": profile["topics"][0]["example"] if profile["topics"] else ""})
+        groups.setdefault("G2", "nội dung xoay quanh tiền")
     points = sum(GROUP_LABELS[g][1] for g in groups)
     s = max(add, _points_to_score(points), floor)
     if "G3" in groups and "G2" not in groups and points < 25:
@@ -448,18 +587,22 @@ def check_social(link: str, page_name: str = "", content: str = "", beneficiary:
         observed["Tên trang (người dùng cung cấp)"] = page_name
     if beneficiary:
         observed["Tên người nhận tiền"] = beneficiary
-    observed["Nội dung đã phân tích"] = f"{len(content.split())} từ" if content.strip() else "Không có (chỉ phân tích đường dẫn)"
+    observed["Nội dung đã phân tích"] = (f"{len(content.split())} từ, nguồn: " + ", ".join(sources)) if content.strip() else "Không có (chỉ phân tích đường dẫn)"
+    observed["Đọc trang công khai"] = "Đọc được" if pub.get("ok") else f"Không đọc được – {pub.get('reason')}"
+    if pub.get("meta", {}).get("og:title"):
+        observed["Tên trang (thẻ công khai)"] = pub["meta"]["og:title"]
     safe.append("Không coi trang mới tạo, ít người theo dõi hay không có tích xanh là bằng chứng lừa đảo (theo hồ sơ nhận diện Fanpage).")
-    limits = ["SAFE BANK AI không truy cập trực tiếp Facebook/Zalo; chỉ phân tích đường dẫn và nội dung bạn cung cấp.",
+    limits = ["Facebook, TikTok, Zalo thường chặn đọc khi chưa đăng nhập; khi đó hệ thống chỉ phân tích đường dẫn, nội dung bạn dán và ảnh chụp trang, không đoán phần không đọc được.",
               "Điểm là quy tắc sàng lọc thử nghiệm, không phải xác suất trang lừa đảo."]
     if not content.strip():
-        limits.append("Chưa có nội dung bài đăng / tin nhắn: hãy dán thêm để đánh giá đầy đủ hơn.")
+        limits.append("Chưa có nội dung bài đăng / tin nhắn: hãy dán thêm hoặc tải ảnh chụp trang để đánh giá đầy đủ hơn.")
     advice = ["Tự mở ứng dụng hoặc website chính thức của tổ chức (tìm độc lập, không dùng link do trang cung cấp) để đối chiếu.",
               "Xem mục “Tính minh bạch của Trang” trên Facebook: ngày tạo, lịch sử đổi tên, quốc gia quản trị.",
               "Không cung cấp OTP, mật khẩu, mã khôi phục; không chuyển tiền trước khi xác minh.",
               "Nếu đã chuyển tiền: gọi ngay tổng đài ngân hàng (số in sau thẻ) và lưu bằng chứng để trình báo công an."]
     return _result("social_check", s if signals else 0.05, signals, safe, db_res,
-                   {"info": observed, "points": points, "breakdown": breakdown, "scenarios": scen, "limits": limits},
+                   {"info": observed, "points": points, "breakdown": breakdown, "scenarios": scen, "limits": limits,
+                    "topic_profile": profile, "intent": it, "public_read": bool(pub.get("ok"))},
                    advice=advice if s >= 0.3 else None)
 
 
@@ -502,3 +645,26 @@ def check_email(sender: str, subject: str = "", body: str = ""):
              "keywords": msg["keywords"] if msg else []}
     return _result("email_check", s if signals else 0.05, signals, safe, db_res, extra,
                    advice=(msg["advice"] if msg and msg["level_code"] != "low" else None))
+
+
+# ---------------------------------------------------------------------------
+# Website: tuổi tên miền, SSL, chuyển hướng, nội dung trang
+# ---------------------------------------------------------------------------
+def check_website(url: str):
+    host = (re.sub(r"^https?://", "", url.strip(), flags=re.I).split("/")[0].split("@")[-1].split(":")[0]).lower()
+    db_res = reports.lookup("domain", host)
+    add, signals, safe = reports.db_signals(db_res, "Tên miền")
+    s, sig, sf, info = webcheck.evaluate(url)
+    reasons, url_safe = explain_url(url if url.startswith("http") else "https://" + url)
+    signals = signals + sig + [{"message": r, "evidence": host} for r in reasons]
+    safe = safe + sf + url_safe
+    s = max(add, s, 0.35 if reasons else 0.0)
+    for legit in LEGIT_DOMAINS:
+        name, dn = legit.split(".")[0], webcheck.registrable(host).split(".")[0]
+        if dn != name and len(name) >= 5 and SequenceMatcher(None, dn, name).ratio() >= 0.8:
+            s = max(s, 0.75)
+            signals.append({"message": f"Tên miền “{host}” nhái tên miền chính thức “{legit}”.", "evidence": host})
+            break
+    if not signals:
+        s = max(s, 0.1)
+    return _result("website_check", s, signals, safe, db_res, {"info": info})

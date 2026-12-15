@@ -92,6 +92,11 @@ SCAM_SMS_TEMPLATES = [
 ]
 
 LEGIT_SMS_TEMPLATES = [
+    "Đơn hàng {otp} đã hủy, {amount} được hoàn về ví điện tử của bạn. Bạn không cần thao tác gì thêm.",
+    "Tiền hoàn {amount} cho đơn hàng bị hủy đã về tài khoản ShopeePay của bạn.",
+    "Ngân hàng Chính sách xã hội thông báo khoản vay học sinh sinh viên kỳ này đã được giải ngân, chuyển thẳng vào tài khoản nhà trường.",
+    "Thẻ của quý khách đã được phát hành. Vui lòng mang CCCD đến chi nhánh {bank} để nhận thẻ, không mất phí.",
+    "Danh sách trúng thưởng chương trình khuyến mãi được niêm yết tại cửa hàng. Khách trúng giải mang CCCD tới quầy nhận thưởng, không thu phí.",
     "Chúc mừng bạn nhận voucher 50k, voucher đã được thêm vào ví ứng dụng, không cần thanh toán thêm gì.",
     "Mẹ chuyển tiền học phí cho con rồi nhé, con kiểm tra tài khoản xem.",
     "{bank}: Khoản vay của quý khách đã được giải ngân {amount} vào TK {acc4}. Kỳ trả đầu tiên ngày {date}.",
@@ -164,6 +169,8 @@ SCAM_CALL_TEMPLATES = [
 ]
 
 LEGIT_CALL_TEMPLATES = [
+    "dạ em là nhân viên ngân hàng {bank}, thẻ của chị đã làm xong, chị mang căn cước ra chi nhánh nhận thẻ giúp em, bên em không thu phí gì ạ.",
+    "alo anh ơi em gọi từ cửa hàng, anh trúng giải khuyến mãi, anh mang hóa đơn với căn cước ra cửa hàng nhận quà nha, không mất phí gì đâu ạ.",
     "Alo chị ơi em bên shop, đơn hàng chị đặt hôm qua em gửi rồi, chị nhận hàng kiểm tra rồi mới thanh toán cho shipper nha.",
     "Dạ ngân hàng thông báo khoản vay của anh đã giải ngân vào tài khoản, anh kiểm tra trên ứng dụng chính thức, ngân hàng không thu thêm phí gì qua điện thoại.",
     "Chào anh, em gọi từ {bank} để giới thiệu sản phẩm tiết kiệm mới. Nếu anh quan tâm, anh có thể đến chi nhánh gần nhất hoặc xem trên ứng dụng chính thức. Ngân hàng không bao giờ yêu cầu anh cung cấp mã OTP.",

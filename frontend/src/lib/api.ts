@@ -22,6 +22,17 @@ export type RiskResult = {
   scenarios?: string[];
   labels?: string[];
   knowledge?: KnowledgeHit[];
+  intent?: Intent | null;
+};
+
+export type IntentMatch = {
+  id: string; title: string; fit: number | null; complete: boolean; category: string;
+  stages: string[]; key_points: string[]; handling: string[]; sources: string[];
+};
+export type Intent = {
+  engine: string; score: number; reasoning: string; evidence: string[]; matches: IntentMatch[];
+  elements: { code: string; group: string; group_vi: string; label: string; evidence: string }[];
+  assessment?: string; confidence?: string; actor?: string;
 };
 
 export type KnowledgeHit = { title: string; source: string; text: string };

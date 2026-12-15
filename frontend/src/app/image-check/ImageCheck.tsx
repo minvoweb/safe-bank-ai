@@ -15,7 +15,39 @@ type ImageResult = Omit<RiskResult, "ml_probability"> & {
   verdict: string;
   looks_like_document: boolean;
   vision: { ai_cues: string[]; edit_cues: string[]; assessment: string } | null;
+  edit_verdict: { text: string; level: Lv };
+  ai_verdict: { text: string; level: Lv };
+  edit_checks: Check[];
+  ai_checks: Check[];
+  heatmap_image: string | null;
+  elapsed_ms: number;
 };
+type Lv = "low" | "medium" | "high";
+type Check = { code: string; name: string; status: string; detail: string };
+const VERDICT_STYLE: Record<Lv, string> = { low: "border-emerald-200 bg-emerald-50", medium: "border-amber-200 bg-amber-50", high: "border-red-200 bg-red-50" };
+const CHECK_STYLE: Record<string, string> = {
+  "Có dấu hiệu": "bg-red-100 text-red-800", "Không thấy dấu hiệu": "bg-emerald-100 text-emerald-800",
+  "Cần xem bằng mắt": "bg-amber-100 text-amber-800", "Không áp dụng / chưa kiểm tra": "bg-slate-100 text-slate-500",
+};
+
+function CheckTable({ title, rows }: { title: string; rows: Check[] }) {
+  return (
+    <div>
+      <h3 className="mb-2 text-sm font-bold text-slate-900">{title}</h3>
+      <div className="overflow-hidden rounded-xl border border-slate-200">
+        <table className="w-full text-sm"><tbody>
+          {rows.map((c) => (
+            <tr key={c.code} className="border-b border-slate-100 last:border-0 align-top">
+              <td className="w-10 px-3 py-2 font-mono text-xs text-slate-500">{c.code}</td>
+              <td className="px-2 py-2"><p className="font-medium text-slate-800">{c.name}</p><p className="text-xs text-slate-500">{c.detail}</p></td>
+              <td className="px-3 py-2 text-right"><span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ${CHECK_STYLE[c.status] ?? "bg-slate-100"}`}>{c.status}</span></td>
+            </tr>
+          ))}
+        </tbody></table>
+      </div>
+    </div>
+  );
+}
 
 type BillResult = RiskResult & {
   image: { metadata: Record<string, string>; metrics: Record<string, string | number>; ela_image: string };
@@ -213,9 +245,19 @@ export default function ImageCheck() {
             titles={{ low: "Chưa thấy dấu hiệu ảnh AI", medium: "Có dấu hiệu nghi ngờ", high: "Nhiều khả năng là ảnh AI / chỉnh sửa" }}
             extra={
               <>
-                <div className="rounded-xl border border-slate-200 p-3 text-sm">
-                  <span className="font-semibold text-slate-700">Kết luận: </span>{result.verdict}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className={`rounded-xl border p-3 text-sm ${VERDICT_STYLE[result.edit_verdict.level]}`}>
+                    <p className="text-xs font-semibold text-slate-500">1. Ảnh có bị CHỈNH SỬA không?</p>
+                    <p className="mt-1 font-bold text-slate-900">{result.edit_verdict.text}</p>
+                  </div>
+                  <div className={`rounded-xl border p-3 text-sm ${VERDICT_STYLE[result.ai_verdict.level]}`}>
+                    <p className="text-xs font-semibold text-slate-500">2. Ảnh có do AI TẠO RA không?</p>
+                    <p className="mt-1 font-bold text-slate-900">{result.ai_verdict.text}</p>
+                  </div>
                 </div>
+                <p className="text-xs text-slate-500">Tổng kết: {result.verdict} · phân tích trong {(result.elapsed_ms / 1000).toFixed(1)} giây</p>
+                <CheckTable title="Tiêu chí CHỈNH SỬA" rows={result.edit_checks} />
+                <CheckTable title="Tiêu chí ẢNH AI" rows={result.ai_checks} />
                 {result.looks_like_document && (
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm">
                     <span>Ảnh giống <b>hóa đơn / ảnh chụp màn hình giao dịch</b>. Kiểm tra thêm số tiền, mã giao dịch, bố cục theo 10 tiêu chí?</span>
@@ -238,8 +280,8 @@ export default function ImageCheck() {
                   </figure>
                   <figure>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={result.ela_image} alt="Bản đồ ELA" className="h-40 w-full rounded-xl bg-black object-contain" />
-                    <figcaption className="mt-1 text-center text-xs text-slate-500">Bản đồ ELA (vùng sáng lệch = nghi chỉnh sửa)</figcaption>
+                    <img src={result.heatmap_image ?? result.ela_image} alt="Bản đồ vùng nghi chỉnh sửa" className="h-40 w-full rounded-xl bg-black object-contain" />
+                    <figcaption className="mt-1 text-center text-xs text-slate-500">Bản đồ: vàng = mức nén (ELA), đỏ = vùng lệch hẳn phần còn lại, cần xem kỹ</figcaption>
                   </figure>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">

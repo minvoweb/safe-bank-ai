@@ -95,7 +95,7 @@ npm run dev
 ```bash
 cd backend
 pip install -r requirements-dev.txt
-pytest -q          # 61 bài kiểm thử: tin nhắn, link, cuộc gọi, ghi âm, sao kê, ảnh AI, bill giả, tra cứu, QR, báo cáo, chatbot...
+pytest -q          # 72 bài kiểm thử: tin nhắn, link, cuộc gọi, ghi âm, sao kê, ảnh AI, bill giả, tra cứu, QR, báo cáo, chatbot...
 ```
 
 ---
@@ -235,6 +235,38 @@ Hệ thống tự làm 3 việc với mỗi tài liệu:
 **Trang Quản trị** (`/quan-tri`): xem tài liệu và số đoạn theo từng loại, tải tài liệu lên, bấm “Huấn luyện lại”, thử tìm kiếm. Tải lên và huấn luyện lại cần đặt biến môi trường `ADMIN_KEY` (một mật khẩu tự chọn) trên backend rồi nhập đúng mã đó ở trang Quản trị.
 > Lưu ý Render gói free: ổ đĩa bị xóa mỗi lần deploy lại, nên tài liệu tải qua trang Quản trị sẽ mất. Tài liệu muốn giữ lâu dài thì chép vào `backend/knowledge/tai-lieu-them/` và đẩy lên GitHub.
 
+## 2k. Phân tích Ý ĐỒ, không chỉ dò từ khóa (tin nhắn, cuộc gọi, ghi âm, SAFE AI)
+
+**Thư viện 20 kịch bản** `backend/knowledge/14_thu_vien_kich_ban.jsonl`, tổng hợp từ cảnh báo của Bộ Công an (24 thủ đoạn), NHNN, Báo Nhân Dân, VietNamNet, Bộ TT&TT và tài liệu PDF của nhóm. Mỗi kịch bản (K01–K20) có: diễn biến theo giai đoạn, câu thoại điển hình, **điểm mấu chốt**, cách xử lý, nguồn. Ví dụ: giả công an, "bắt cóc online" qua Zoom, giả ngân hàng xin OTP, tin nhắn thương hiệu giả, người thân vay gấp, giả giáo viên báo con cấp cứu, **trúng thưởng phải nộp phí/thuế trước**, quà nước ngoài bị "hải quan giữ", việc nhẹ lương cao, đầu tư, vay phí giải ngân, giả shipper, chuyển nhầm tiền, giả điện lực/phường xã/VNeID, "lấy lại tiền bị lừa", thuê tài khoản, shop đòi cọc, tống tiền, cuộc gọi nháy máy quốc tế, chiếm tài khoản MXH.
+
+Cách phân tích (`backend/app/intent.py`):
+1. Tách nội dung thành từng câu, gán **yếu tố ý đồ**: người nói tự nhận là ai, họ **yêu cầu** gì (chuyển tiền, nộp phí trước, đọc mã, cài app, chuyển tiền "để kiểm tra rồi hoàn lại"…), **hứa** gì, gây **áp lực** gì (hối thúc, đe dọa, giữ bí mật, cô lập).
+2. Đối chiếu tổ hợp yếu tố với từng kịch bản + độ giống câu thoại điển hình → **lập luận** ("Người nói tự nhận là…, yêu cầu…, kèm áp lực… → khớp kịch bản K07…") và **trích nguyên văn câu làm bằng chứng**.
+3. Có `GROQ_API_KEY`: mô hình ngôn ngữ đọc toàn bộ nội dung cùng 3 kịch bản gần nhất (RAG) và tự suy luận; câu trích dẫn nó đưa ra phải có thật trong nội dung, không thì bị loại. Không có khóa / lỗi mạng: dùng bước 1–2.
+4. Điểm cuối = cao nhất giữa (ML + luật) và phân tích ý đồ – phân tích ý đồ không bao giờ hạ điểm.
+
+Nhờ vậy bắt được câu **không có từ khóa rõ**, ví dụ "em gửi nhầm tin nhắn có mấy con số vào máy chị, chị đọc lại giúp em dãy số" (xin OTP) hay "anh chuyển toàn bộ qua tài khoản bên em kiểm tra xong em hoàn lại". Bộ kiểm thử thực tế nay có **76 câu** (thêm câu trúng thưởng/quà/vay/nhiệm vụ và câu không có từ khóa): hệ thống bắt **49/49 ca lừa đảo**, nhầm **2/27 câu bình thường** thành "Cần xác minh". Lưu ý trung thực: một số mẫu huấn luyện hợp lệ được viết sau khi xem các câu nhầm, nên con số này lạc quan hơn thực tế.
+
+## 2l. Tra số điện thoại
+- Loại số: di động, cố định (mã vùng 02x), tổng đài 1800/1900, số ngắn, số quốc tế (cảnh báo riêng các mã nước từng bị gọi nháy máy: +375, +371, +381, +370, +255…), đầu số chưa được cấp.
+- Nhà mạng **cấp số ban đầu** theo đầu số (Viettel, VinaPhone, MobiFone, Vietnamobile, Gmobile, iTel 087, Wintel 055; Local dùng 089 và VNSKY dùng 0777 trên hạ tầng MobiFone). Số có thể đã **chuyển mạng giữ số**, nên ghi rõ là không chắc.
+- Danh sách số tổng đài/khẩn cấp đã biết (113, 156, 5656, tổng đài nhà mạng, tổng đài 10 ngân hàng lớn). Nếu số hiện là tổng đài mà lại đòi OTP/chuyển tiền → cảnh báo giả mạo hiển thị.
+- Ô "Người gọi nói gì?" để kết hợp nội dung cuộc gọi khi chấm điểm.
+- **"Đã đăng ký chính chủ chưa?"**: nhà mạng không công khai tên chủ thuê bao của người khác, nên **không tra được** và hệ thống không giả lập kết quả. Trang hiển thị cách tự kiểm tra số của chính mình (soạn `TTTB <số CCCD>` gửi 1414, ứng dụng My Viettel / My VNPT / My MobiFone) và cách xác minh người gọi. Mọi nhà mạng trong danh sách đều được cấp phép; nhà mạng không quyết định số đó có lừa đảo hay không.
+
+## 2m. Kiểm tra website (Tra cứu → Website)
+Chạy song song: **tuổi tên miền** qua RDAP (rdap.org); tên miền **.vn** chưa có RDAP công khai nên dùng **ngày chứng chỉ SSL đầu tiên** trong nhật ký Certificate Transparency (crt.sh) và gợi ý tra tại tracuutenmien.gov.vn; **chứng chỉ SSL hiện tại** (ai cấp, ngày cấp, có xác thực tổ chức không); **chuỗi chuyển hướng**; **đọc nội dung trang**: ô nhập mật khẩu / OTP / số thẻ / CVV / PIN / CCCD, biểu mẫu gửi dữ liệu sang tên miền khác, link tải file .apk, nhắc tên ngân hàng nhưng tên miền không chính thức, lời mời trúng thưởng/đầu tư. Mỗi nhận định kèm bằng chứng; phần nào không tra được thì ghi "Không tra được". Chỉ truy cập http/https cổng 80/443, chặn địa chỉ nội bộ, giới hạn 600 KB / 8 giây.
+
+## 2n. Kiểm tra trang mạng xã hội
+Hệ thống thử đọc **phần công khai** của trang (thẻ og:title/description, chữ hiển thị). Facebook/TikTok thường bắt đăng nhập: khi đó kết quả ghi rõ "Không đọc được", không đoán. Người dùng có thể **dán bài đăng** hoặc **tải ảnh chụp trang** (đọc chữ bằng Groq vision, hoặc EasyOCR trên máy). Hệ thống đếm **bao nhiêu câu nói về tiền** (chuyển khoản, phí/cọc, trúng thưởng, đầu tư, tuyển CTV, vay, lấy lại tiền, xin OTP…), đối chiếu thư viện kịch bản và chấm theo G1–G6.
+
+## 2o. Ảnh: tách 2 kết luận, từng tiêu chí, bản đồ vùng nghi sửa
+- **Kết luận 1 – Có bị chỉnh sửa không?** E1 phần mềm chỉnh sửa trong metadata, E2 thời gian sửa khác thời gian chụp, E3 mức nén ELA, E4 nhiễu nền giữa các vùng, E5 bản đồ vùng cần xem kỹ, E6 AI thị giác (Groq).
+- **Kết luận 2 – Có do AI tạo không?** A1 dấu vân tay AI trong file, A2 thông tin máy chụp, A3 nhiễu cảm biến / nền ảnh chụp màn hình, A4 phổ tần số, A5 kích thước mặc định công cụ AI, A6 mô hình học sâu (tùy chọn), A7 AI thị giác (Groq).
+- Mỗi tiêu chí hiện **Có dấu hiệu / Không thấy dấu hiệu / Không áp dụng** kèm giải thích.
+- **Bản đồ**: lớp vàng là mức nén (ELA), ô đỏ là vùng lệch hẳn phần còn lại. Chữ to, logo trên ảnh chụp màn hình cũng có thể bị tô, nên đây là **chỉ báo phụ để xem bằng mắt**, không tự kết luận.
+- Tốc độ: các phép đo chạy song song, ảnh được thu nhỏ một lần (≤1600px), ảnh gửi Groq thu về ≤1280px, mô hình học sâu được giữ sẵn trong bộ nhớ. Phần đo trên máy khoảng 0,1–0,3 giây; thời gian còn lại là chờ Groq.
+
 ## 2j. Nhận diện Fanpage lừa đảo (Tra cứu → Mạng xã hội)
 Nhập link, có thể thêm tên trang, nội dung bài/tin nhắn, tên người nhận tiền. Chấm 6 nhóm: G1 Danh tính (25đ), G2 Nội dung bài (20), G3 Giao dịch/thanh toán (20), G4 Tương tác (15), G5 Hành vi trang (15), G6 Báo cáo cộng đồng (5). Mức: 0–24 thấp, 25–49 cần xác minh, 50–74 cao, 75–100 rất cao. Kết quả tách **dữ liệu quan sát được** và **suy luận**, kèm giới hạn (không xem được lịch sử đổi tên, số người theo dõi thật…). Trang mới lập hay ít tương tác không tự nó là bằng chứng lừa đảo.
 
@@ -349,10 +381,12 @@ Mở `backend/train_colab.ipynb` trên https://colab.research.google.com, làm t
 | POST | `/api/image-check` | form-data: `file` (JPG, PNG, WEBP) |
 | POST | `/api/fraud-check` | `{"amount", "avg_amount", "hour", "new_recipient", "recipient_age_days", "tx_last_24h", "new_device", "location_change", "on_call", "note"}` |
 | POST | `/api/bill-check` | form-data: `file` (ảnh bill) |
-| POST | `/api/check/phone` | `{"phone": "..."}` |
+| POST | `/api/check/phone` | `{"phone": "...", "context": "(tùy chọn) người gọi nói gì"}` |
 | POST | `/api/check/account` | `{"account", "bank", "expected_name", "shown_name"}` |
 | POST | `/api/check/qr` | form-data: `file` (ảnh QR) hoặc `text`, tùy chọn `expected_name` |
 | POST | `/api/check/social` | `{"link", "page_name", "content", "beneficiary"}` |
+| POST | `/api/check/social-image` | form-data: `file` (ảnh chụp trang), tùy chọn `link`, `page_name`, `content`, `beneficiary` |
+| POST | `/api/check/website` | `{"url": "..."}` |
 | POST | `/api/check/email` | `{"sender", "subject", "body"}` |
 | POST | `/api/reports` | `{"type", "value", "category", "description"}` |
 | GET | `/api/reports/stats` | Số liệu báo cáo (đã che bớt) |

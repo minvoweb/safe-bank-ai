@@ -11,6 +11,7 @@ import pandas as pd
 
 from .features import (SAFE_RULES, TEXT_RULES, explain_url, extract_urls, match_text_rules, normalize_text,
                        url_features)
+from . import intent
 from .train import MODEL_DIR, TX_FEATURES, main as train_main, tx_frame
 
 # Thang điểm theo Knowledge Base (10_risk_scoring.md): 0–29 thấp, 30–59 cần xác minh, 60–79 cao, 80–100 rất cao.
@@ -77,6 +78,14 @@ LABEL_VI = {"impersonation": "Giả danh", "phishing_or_credential_theft": "Đá
 def labels_of(codes: set[str]) -> list[str]:
     out = [lb for lb, cs in LABEL_MAP.items() if codes & cs]
     return [LABEL_VI[x] for x in (out or ["benign_or_unverified"])]
+
+
+def _merge_intent(score: float, it: dict | None) -> float:
+    """Không bao giờ hạ điểm vì phân tích ý đồ; chỉ nâng khi phân tích ý đồ thấy rủi ro cao hơn.
+    Kết quả của mô hình ngôn ngữ được tin hơn một chút (nó đọc cả ngữ cảnh), nhưng luật vẫn là sàn."""
+    if not it:
+        return score
+    return max(score, float(it.get("score") or 0))
 
 
 def scenario_floor(codes: set[str]) -> tuple[float, list[str]]:
@@ -181,7 +190,7 @@ TX_ADVICE = {
 }
 
 
-def analyze_message(text: str, url: str | None = None):
+def analyze_message(text: str, url: str | None = None, use_llm: bool = False):
     m = models()
     text = (text or "").strip()
     urls = extract_urls(text)
@@ -233,10 +242,12 @@ def analyze_message(text: str, url: str | None = None):
         score = max(score, floor)
     else:
         score = url_max
+    it = intent.analyze(text, "message", use_llm) if text else None
+    score = _merge_intent(score, it)
     score = float(max(0.0, min(1.0, score)))
     lv, code = level_of(score)
     return {
-        "module": "scam_checker", "score": round(score, 3), "level": lv, "level_code": code,
+        "module": "scam_checker", "intent": it, "score": round(score, 3), "level": lv, "level_code": code,
         "ml_probability": round(ml_prob, 3), "rule_score": round(rule_s, 3),
         "signals": _dedup(signals), "safe_signals": list(dict.fromkeys(safe_signals)),
         "keywords": keywords, "urls": url_results, "advice": SCAM_ADVICE[code],
@@ -244,7 +255,7 @@ def analyze_message(text: str, url: str | None = None):
     }
 
 
-def analyze_call(transcript: str, caller: str | None = None):
+def analyze_call(transcript: str, caller: str | None = None, use_llm: bool = False):
     m = models()
     t = (transcript or "").strip()
     ml_prob = float(m.call.predict_proba([t])[0, 1])
@@ -263,10 +274,12 @@ def analyze_call(transcript: str, caller: str | None = None):
     if safe and floor < 0.6:
         floor = max(0.0, floor - 0.1)
     score = float(max(0.0, min(1.0, max(0.55 * ml_prob + 0.45 * rule_s, floor))))
+    it = intent.analyze(t, "call", use_llm) if t else None
+    score = float(min(1.0, _merge_intent(score, it)))
     lv, code = level_of(score)
     impersonation = any(h["code"] in ("impersonate_bank", "authority", "relative", "family_emergency", "org_impersonation") for h in hits) and code != "low"
     return {
-        "module": "trust_check", "score": round(score, 3), "level": lv, "level_code": code,
+        "module": "trust_check", "intent": it, "score": round(score, 3), "level": lv, "level_code": code,
         "ml_probability": round(ml_prob, 3), "rule_score": round(rule_s, 3),
         "impersonation_suspected": impersonation,
         "signals": _dedup(signals), "safe_signals": [h["message"] for h in safe],

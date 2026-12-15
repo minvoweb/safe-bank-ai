@@ -22,7 +22,7 @@ def _tmp_db(tmp_path, monkeypatch):
 def test_phone():
     assert c.post("/api/check/phone", json={"phone": "0123 456 789"}).json()["level_code"] == "high"
     r = c.post("/api/check/phone", json={"phone": "+84 912 345 678"}).json()
-    assert r["level_code"] == "low" and r["info"]["Nhà mạng (theo đầu số)"] == "VinaPhone"
+    assert r["level_code"] == "low" and r["info"]["Nhà mạng cấp số (theo đầu số)"] == "VinaPhone" and "self_check" in r
     assert c.post("/api/check/phone", json={"phone": "+1 202 555 0100"}).json()["level_code"] == "medium"
 
 

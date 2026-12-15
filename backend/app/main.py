@@ -83,14 +83,14 @@ def with_kb(r: dict, domain, query: str = "") -> dict:
 def scam_check(body: MessageIn):
     if not body.text.strip() and not (body.url or "").strip():
         raise HTTPException(400, "Vui lòng nhập tin nhắn hoặc đường link.")
-    r = analyze_message(body.text, body.url)
+    r = analyze_message(body.text, body.url, use_llm=True)
     db.log_scan("scam_checker", r["level_code"], r["score"], body.text or body.url or "")
     return with_kb(r, ["message", "link"], body.text or body.url or "")
 
 
 @app.post("/api/trust-check")
 def trust_check(body: CallIn):
-    r = analyze_call(body.transcript, body.caller)
+    r = analyze_call(body.transcript, body.caller, use_llm=True)
     db.log_scan("trust_check", r["level_code"], r["score"], body.transcript)
     return with_kb(r, ["call", "phone"], body.transcript)
 
@@ -125,7 +125,7 @@ def trust_check_audio(file: UploadFile = File(...), caller: str | None = Form(No
         os.unlink(path)
     if len(stt["text"]) < 3:
         raise HTTPException(422, "Không nghe được lời nói trong file ghi âm (file im lặng hoặc quá nhiễu).")
-    r = analyze_call(stt["text"], caller)
+    r = analyze_call(stt["text"], caller, use_llm=True)
     db.log_scan("trust_check", r["level_code"], r["score"], "[ghi âm] " + stt["text"])
     r = {**r, "transcript": stt["text"], "segments": stt["segments"], "audio_duration": stt["duration"],
          "transcribe_seconds": stt["seconds"], "whisper_model": stt["model"]}
@@ -205,8 +205,13 @@ def bill_check_api(file: UploadFile = File(...)):
     return with_kb(r, "image", "hóa đơn chuyển khoản bill giả chỉnh sửa")
 
 
+class WebsiteIn(BaseModel):
+    url: str = Field(..., min_length=3, max_length=500)
+
+
 class PhoneIn(BaseModel):
     phone: str = Field(..., min_length=3, max_length=30)
+    context: str = Field("", max_length=3000)  # (tùy chọn) người gọi nói gì / tin nhắn gửi gì
 
 
 class AccountIn(BaseModel):
@@ -241,9 +246,16 @@ class ChatIn(BaseModel):
     history: list[dict] = Field(default_factory=list, max_length=30)
 
 
+@app.post("/api/check/website")
+def check_website(body: WebsiteIn):
+    r = lookup.check_website(body.url)
+    db.log_scan("website_check", r["level_code"], r["score"], body.url[:40])
+    return with_kb(r, ["link"], "website giả mạo đường link lừa đảo " + body.url)
+
+
 @app.post("/api/check/phone")
 def check_phone(body: PhoneIn):
-    r = lookup.check_phone(body.phone)
+    r = lookup.check_phone(body.phone, body.context)
     db.log_scan("phone_check", r["level_code"], r["score"], body.phone[:4] + "***")
     return with_kb(r, ["phone", "call"], body.phone)
 
@@ -272,6 +284,24 @@ def check_social(body: SocialIn):
     r = lookup.check_social(body.link, body.page_name, body.content, body.beneficiary)
     db.log_scan("social_check", r["level_code"], r["score"], body.link[:40])
     return with_kb(r, "social", body.page_name + " " + body.content + " " + body.link)
+
+
+@app.post("/api/check/social-image")
+async def check_social_image(file: UploadFile = File(...), link: str = Form(""), page_name: str = Form(""),
+                             content: str = Form(""), beneficiary: str = Form("")):
+    """Ảnh chụp màn hình trang mạng xã hội → đọc chữ → phân tích như nội dung trang."""
+    raw = await file.read()
+    if len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(413, "Ảnh tối đa 10MB")
+    try:
+        text, reader = statement.image_to_text(raw, file.content_type or "image/png")
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, f"Không đọc được chữ trong ảnh: {e}")
+    r = lookup.check_social(link or "facebook.com/khong-ro", page_name, content[:6000], beneficiary, fetch=bool(link), image_text=text[:6000])
+    r["image_text"] = text[:3000]
+    r["image_reader"] = reader
+    db.log_scan("social_check", r["level_code"], r["score"], (link or "anh")[:40])
+    return with_kb(r, "social", page_name + " " + text[:500])
 
 
 @app.post("/api/check/email")
