@@ -190,3 +190,12 @@ def test_social_profile_trust_clone_vs_real():
     r = lookup.check_social("facebook.com/tiem-banh-nha-lan", "Tiệm bánh nhà Lan", fetch=False)
     t = r["trust"] if "trust" in r else r["details"]["trust"]
     assert t["trust"] is None
+
+
+def test_social_created_date_months():
+    from datetime import date
+    from app.social_trust import created_months
+    d = date(2026, 12, 15)
+    assert created_months("Ngày tạo trang: 02/11/2026", d) == 1
+    assert created_months("tháng 3, 2019", d) == 93
+    assert created_months("không có ngày", d) is None

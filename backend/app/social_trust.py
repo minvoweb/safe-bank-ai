@@ -16,6 +16,7 @@ Căn cứ chọn tiêu chí:
 from __future__ import annotations
 
 import base64
+from datetime import date
 import json
 import re
 import urllib.request
@@ -207,10 +208,23 @@ def risk_s(t: dict) -> int | None:
     return 0 if x >= 75 else 1 if x >= 50 else 2 if x >= 30 else 3
 
 
+def created_months(text: str, today: date | None = None) -> float | None:
+    """Số tháng từ ngày tạo trang (chuỗi đọc từ ảnh) tới hôm nay – tự tính, không để AI tính nhẩm."""
+    today = today or date.today()
+    m = re.search(r"(?:(\d{1,2})[/.-])?(\d{1,2})[/.-](\d{4})", text) or re.search(r"th[aá]ng\s*(\d{1,2})\D{0,6}(\d{4})", text, re.I)
+    if not m:
+        return None
+    g = [x for x in m.groups() if x]
+    mon, yr = int(g[-2]), int(g[-1])
+    if not (1 <= mon <= 12 and 2004 <= yr <= today.year):
+        return None
+    return max(0.0, float((today.year - yr) * 12 + today.month - mon))
+
+
 VISION_PROMPT = (
     "Đây là ảnh chụp màn hình một trang/tài khoản mạng xã hội (Facebook, TikTok, Zalo...). "
     "Chỉ dựa vào những gì NHÌN THẤY, trả về JSON với các khóa sau, khóa nào không thấy thì để null (KHÔNG đoán):\n"
-    '{"page_name": chuỗi, "age_months": số tháng từ ngày tạo trang tới tháng 12/2026 nếu thấy ngày tạo, '
+    '{"page_name": chuỗi, "created_date": ngày tạo trang đúng như ghi trong ảnh (dạng dd/mm/yyyy hoặc "tháng m, yyyy"), '
     '"posts": số bài đăng nếu thấy, "followers": số người theo dõi/thích trang (số nguyên), '
     '"name_changes": số lần đổi tên nếu thấy mục lịch sử tên, '
     '"money_ratio": tỷ lệ 0-1 các bài nhìn thấy nói về tiền/kiếm tiền/đầu tư/cho vay, '
@@ -239,6 +253,11 @@ def vision_facts(raw: bytes, mime: str) -> dict:
             txt = json.loads(r.read())["choices"][0]["message"]["content"] or "{}"
         txt = re.sub(r"<think>.*?</think>", "", txt, flags=re.S)
         data = json.loads(txt[txt.find("{"): txt.rfind("}") + 1])
-        return normalize_facts(data if isinstance(data, dict) else {})
+        data = data if isinstance(data, dict) else {}
+        data.pop("age_months", None)
+        m = created_months(str(data.get("created_date") or ""))
+        if m is not None:
+            data["age_months"] = m
+        return normalize_facts(data)
     except Exception:  # noqa: BLE001
         return {}
