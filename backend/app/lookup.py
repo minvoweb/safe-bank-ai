@@ -830,7 +830,7 @@ def check_social(link: str, page_name: str = "", content: str = "", beneficiary:
     elif ts == 0:
         rk.checked("profile_trust", f"Hồ sơ trang đáng tin (điểm tin cậy {trust['trust']}/100)", source="Điểm tin cậy hồ sơ trang", tier="user")
     else:
-        bad = [i["note"] for i in trust["items"] if i["verdict"] == "bad"] or [i["note"] for i in trust["items"] if i["verdict"] == "warn"]
+        bad = [i["note"].rstrip(".") for i in trust["items"] if i["verdict"] == "bad"] or [i["note"].rstrip(".") for i in trust["items"] if i["verdict"] == "warn"]
         rk.hit("profile_trust", ts, f"Điểm tin cậy hồ sơ trang {trust['trust']}/100 ({trust['level']}): " + "; ".join(bad[:3]),
                "", source="Điểm tin cậy hồ sơ trang (" + ", ".join(sorted(set(psrc.values()) | ({"Phân tích nội dung trang"} if cmr is not None else set()))) + ")",
                tier="user", signal=False)
