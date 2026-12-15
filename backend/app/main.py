@@ -5,11 +5,13 @@ import json
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+import tempfile
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import db
+from . import db, speech
 from .analyzers import analyze_call, analyze_message, analyze_transaction, models
 from .train import MODEL_DIR
 
@@ -56,7 +58,8 @@ def root():
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "storage": "supabase" if db.enabled() else "memory"}
+    return {"status": "ok", "storage": "supabase" if db.enabled() else "memory",
+            "speech": speech.available(), "whisper_model": speech.MODEL_NAME}
 
 
 @app.post("/api/scam-check")
@@ -73,6 +76,42 @@ def trust_check(body: CallIn):
     r = analyze_call(body.transcript, body.caller)
     db.log_scan("trust_check", r["level_code"], r["score"], body.transcript)
     return r
+
+
+MAX_UPLOAD_MB = 25
+AUDIO_EXT = {".mp3", ".m4a", ".wav", ".ogg", ".oga", ".opus", ".webm", ".aac", ".mp4", ".flac", ".amr", ".3gp", ".wma"}
+
+
+@app.post("/api/trust-check/audio")
+def trust_check_audio(file: UploadFile = File(...), caller: str | None = Form(None)):
+    """Tải file ghi âm cuộc gọi → chuyển thành văn bản (Whisper) → phân tích như Trust Check."""
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in AUDIO_EXT and not (file.content_type or "").startswith(("audio/", "video/")):
+        raise HTTPException(400, "Vui lòng chọn file ghi âm (mp3, m4a, wav, ogg, webm, aac...).")
+    data = file.file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(413, f"File quá lớn (tối đa {MAX_UPLOAD_MB}MB).")
+    if not data:
+        raise HTTPException(400, "File ghi âm rỗng.")
+    with tempfile.NamedTemporaryFile(suffix=ext or ".audio", delete=False) as tmp:
+        tmp.write(data)
+        path = tmp.name
+    try:
+        stt = speech.transcribe(path)
+    except speech.SpeechUnavailable as e:
+        raise HTTPException(503, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(400, f"Không đọc được file ghi âm này. Hãy thử định dạng mp3/m4a/wav. ({type(e).__name__})")
+    finally:
+        os.unlink(path)
+    if len(stt["text"]) < 3:
+        raise HTTPException(422, "Không nghe được lời nói trong file ghi âm (file im lặng hoặc quá nhiễu).")
+    r = analyze_call(stt["text"], caller)
+    db.log_scan("trust_check", r["level_code"], r["score"], "[ghi âm] " + stt["text"])
+    return {**r, "transcript": stt["text"], "segments": stt["segments"], "audio_duration": stt["duration"],
+            "transcribe_seconds": stt["seconds"], "whisper_model": stt["model"]}
 
 
 @app.post("/api/fraud-check")

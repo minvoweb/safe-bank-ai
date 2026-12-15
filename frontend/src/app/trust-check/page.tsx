@@ -1,8 +1,8 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import PageHeader, { EmptyResult, ErrorBox, Spinner } from "@/components/PageHeader";
 import RiskResultView from "@/components/RiskResult";
-import { postJSON, type RiskResult } from "@/lib/api";
+import { postForm, postJSON, type AudioResult, type RiskResult } from "@/lib/api";
 
 const SAMPLES = [
   {
@@ -32,14 +32,21 @@ export default function TrustCheckPage() {
   const [caller, setCaller] = useState("");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
-  const [result, setResult] = useState<RiskResult | null>(null);
+  const [result, setResult] = useState<RiskResult | AudioResult | null>(null);
+  const [mode, setMode] = useState<"text" | "file" | "mic">("text");
+  const [file, setFile] = useState<File | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recSec, setRecSec] = useState(0);
+  const recRef = useRef<MediaRecorder | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  useEffect(() => () => { if (timerRef.current) clearInterval(timerRef.current); }, []);
+
+  async function run(job: () => Promise<RiskResult | AudioResult>) {
     setErr("");
     setLoading(true);
     try {
-      setResult(await postJSON<RiskResult>("/api/trust-check", { transcript: text, caller: caller || null }));
+      setResult(await job());
     } catch (e) {
       setErr((e as Error).message);
       setResult(null);
@@ -48,12 +55,63 @@ export default function TrustCheckPage() {
     }
   }
 
+  function sendAudio(blob: Blob, name: string) {
+    const fd = new FormData();
+    fd.append("file", blob, name);
+    if (caller) fd.append("caller", caller);
+    return run(async () => {
+      const r = await postForm<AudioResult>("/api/trust-check/audio", fd);
+      setText(r.transcript);
+      return r;
+    });
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (mode === "file") {
+      if (file) await sendAudio(file, file.name);
+      return;
+    }
+    await run(() => postJSON<RiskResult>("/api/trust-check", { transcript: text, caller: caller || null }));
+  }
+
+  async function startRec() {
+    setErr("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (ev) => chunks.push(ev.data);
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const type = rec.mimeType || "audio/webm";
+        sendAudio(new Blob(chunks, { type }), type.includes("mp4") ? "ghi-am.m4a" : "ghi-am.webm");
+      };
+      rec.start();
+      recRef.current = rec;
+      setRecording(true);
+      setRecSec(0);
+      timerRef.current = setInterval(() => setRecSec((x) => x + 1), 1000);
+    } catch {
+      setErr("Không mở được micro. Hãy cho phép trình duyệt dùng micro (trang phải chạy trên localhost hoặc https).");
+    }
+  }
+
+  function stopRec() {
+    recRef.current?.stop();
+    setRecording(false);
+    if (timerRef.current) clearInterval(timerRef.current);
+  }
+
+  const audio = result && "transcript" in result ? result : null;
+  const canSubmit = mode === "text" ? text.trim().length >= 3 : mode === "file" ? !!file : false;
+
   return (
     <>
       <PageHeader
         tag="Chức năng 3"
         title="Trust Check – Kiểm tra cuộc gọi"
-        desc="Nhập (hoặc ghi lại) nội dung người gọi nói với bạn. AI phân tích và cảnh báo nếu có dấu hiệu giả danh nhân viên ngân hàng, công an, cơ quan nhà nước."
+        desc="Nhập nội dung, tải file ghi âm hoặc ghi âm trực tiếp cuộc gọi. AI phân tích và cảnh báo nếu có dấu hiệu giả danh nhân viên ngân hàng, công an, cơ quan nhà nước."
       />
       <div className="grid gap-6 lg:grid-cols-2">
         <form onSubmit={submit} className="card space-y-4 p-6">
@@ -63,30 +121,95 @@ export default function TrustCheckPage() {
             </span>
             <input className="input" placeholder="VD: 0912 345 678" value={caller} onChange={(e) => setCaller(e.target.value)} />
           </label>
-          <label className="block">
-            <span className="mb-2 block font-semibold text-slate-800">Nội dung cuộc gọi</span>
-            <textarea
-              className="input min-h-[190px] resize-y"
-              placeholder="Người gọi nói gì? Ví dụ: Em là nhân viên ngân hàng, anh đọc giúp em mã OTP..."
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              maxLength={8000}
-            />
-          </label>
-          <div>
-            <p className="mb-2 text-sm text-slate-500">Thử nhanh với kịch bản:</p>
-            <div className="flex flex-wrap gap-2">
-              {SAMPLES.map((s) => (
-                <button type="button" key={s.label} className="chip" onClick={() => { setText(s.text); setCaller(s.caller); }}>
-                  {s.label}
-                </button>
-              ))}
-            </div>
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-semibold">
+            {([["text", "✍️ Nhập nội dung"], ["file", "📁 Tải ghi âm"], ["mic", "🎙️ Ghi âm trực tiếp"]] as const).map(([k, l]) => (
+              <button type="button" key={k} onClick={() => setMode(k)}
+                className={`rounded-lg px-2 py-2 transition ${mode === k ? "bg-white text-brand-700 shadow" : "text-slate-600 hover:text-slate-900"}`}>
+                {l}
+              </button>
+            ))}
           </div>
+
+          {mode === "text" && (
+            <>
+              <label className="block">
+                <span className="mb-2 block font-semibold text-slate-800">Nội dung cuộc gọi</span>
+                <textarea
+                  className="input min-h-[190px] resize-y"
+                  placeholder="Người gọi nói gì? Ví dụ: Em là nhân viên ngân hàng, anh đọc giúp em mã OTP..."
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  maxLength={8000}
+                />
+              </label>
+              <div>
+                <p className="mb-2 text-sm text-slate-500">Thử nhanh với kịch bản:</p>
+                <div className="flex flex-wrap gap-2">
+                  {SAMPLES.map((s) => (
+                    <button type="button" key={s.label} className="chip" onClick={() => { setText(s.text); setCaller(s.caller); }}>
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {mode === "file" && (
+            <label className="flex min-h-[190px] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-6 text-center transition hover:border-brand-500 hover:bg-brand-50">
+              <span className="text-4xl">🎧</span>
+              {file ? (
+                <>
+                  <span className="font-semibold text-slate-800">{file.name}</span>
+                  <span className="text-xs text-slate-500">{(file.size / 1024 / 1024).toFixed(2)} MB · bấm để chọn file khác</span>
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold text-slate-800">Chọn file ghi âm cuộc gọi</span>
+                  <span className="text-xs text-slate-500">mp3, m4a, wav, ogg, aac, amr... tối đa 25MB, 10 phút</span>
+                </>
+              )}
+              <input type="file" accept="audio/*,video/mp4,.m4a,.amr,.3gp,.opus" className="hidden"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            </label>
+          )}
+
+          {mode === "mic" && (
+            <div className="flex min-h-[190px] flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center">
+              {recording ? (
+                <>
+                  <span className="relative flex h-16 w-16 items-center justify-center">
+                    <span className="absolute h-full w-full animate-ping rounded-full bg-red-400 opacity-60" />
+                    <span className="relative h-10 w-10 rounded-full bg-red-600" />
+                  </span>
+                  <span className="font-mono text-lg font-bold text-red-700">
+                    {String(Math.floor(recSec / 60)).padStart(2, "0")}:{String(recSec % 60).padStart(2, "0")}
+                  </span>
+                  <button type="button" className="btn bg-red-600 text-white hover:bg-red-700" onClick={stopRec}>
+                    ⏹ Dừng và phân tích
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm text-slate-600">Bật loa ngoài cuộc gọi (hoặc phát lại đoạn ghi âm) gần micro máy tính, rồi bấm ghi âm.</p>
+                  <button type="button" className="btn-primary" onClick={startRec} disabled={loading}>
+                    🎙️ Bắt đầu ghi âm
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           {err && <ErrorBox msg={err} />}
-          <button className="btn-primary w-full" disabled={loading || text.trim().length < 3}>
-            {loading && <Spinner />} {loading ? "AI đang phân tích..." : "Phân tích cuộc gọi"}
-          </button>
+          {loading && mode !== "text" && (
+            <p className="rounded-xl bg-brand-50 p-3 text-sm text-brand-700">
+              Đang chuyển giọng nói thành văn bản... Lần đầu có thể mất 1–3 phút để tải mô hình nhận dạng giọng nói.
+            </p>
+          )}
+          {mode !== "mic" && (
+            <button className="btn-primary w-full" disabled={loading || !canSubmit}>
+              {loading && <Spinner />} {loading ? "AI đang phân tích..." : mode === "file" ? "Tải lên và phân tích" : "Phân tích cuộc gọi"}
+            </button>
+          )}
           <p className="text-xs text-slate-500">
             Mẹo: Ngân hàng và cơ quan công an <b>không bao giờ</b> yêu cầu bạn đọc OTP, cài ứng dụng lạ hay chuyển tiền qua điện thoại.
           </p>
@@ -95,11 +218,34 @@ export default function TrustCheckPage() {
           <RiskResultView
             result={result}
             extra={
-              result.impersonation_suspected && (
-                <div className="rounded-xl border-2 border-red-300 bg-red-50 p-4 font-semibold text-red-800">
-                  ⚠ Nghi vấn GIẢ DANH nhân viên ngân hàng / cơ quan chức năng
-                </div>
-              )
+              <>
+                {result.impersonation_suspected && (
+                  <div className="rounded-xl border-2 border-red-300 bg-red-50 p-4 font-semibold text-red-800">
+                    ⚠ Nghi vấn GIẢ DANH nhân viên ngân hàng / cơ quan chức năng
+                  </div>
+                )}
+                {audio && (
+                  <div>
+                    <h3 className="mb-2 font-bold text-slate-900">Nội dung AI nghe được từ ghi âm</h3>
+                    <div className="max-h-56 space-y-1 overflow-y-auto rounded-xl bg-slate-50 p-4 text-sm text-slate-800">
+                      {audio.segments.length
+                        ? audio.segments.map((sg, i) => (
+                            <p key={i}>
+                              <span className="mr-2 font-mono text-xs text-slate-400">
+                                {Math.floor(sg.start / 60)}:{String(Math.floor(sg.start % 60)).padStart(2, "0")}
+                              </span>
+                              {sg.text}
+                            </p>
+                          ))
+                        : audio.transcript}
+                    </div>
+                    <p className="mt-2 text-xs text-slate-500">
+                      Ghi âm dài {audio.audio_duration}s · chuyển thành văn bản trong {audio.transcribe_seconds}s (Whisper “{audio.whisper_model}”).
+                      Nếu AI nghe sai, chuyển sang tab “Nhập nội dung” để sửa rồi phân tích lại.
+                    </p>
+                  </div>
+                )}
+              </>
             }
           />
         ) : (

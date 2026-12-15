@@ -45,3 +45,26 @@ export async function getJSON<T>(path: string): Promise<T> {
   if (!res.ok) throw new Error("Lỗi tải dữ liệu");
   return res.json() as Promise<T>;
 }
+
+export type AudioResult = RiskResult & {
+  transcript: string;
+  segments: { start: number; end: number; text: string }[];
+  audio_duration: number;
+  transcribe_seconds: number;
+  whisper_model: string;
+};
+
+export async function postForm<T>(path: string, form: FormData): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, { method: "POST", body: form });
+  } catch {
+    throw new Error("Không kết nối được máy chủ AI. Kiểm tra backend đã chạy chưa.");
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    const d = (data as { detail?: unknown }).detail;
+    throw new Error(typeof d === "string" ? d : "Không xử lý được file ghi âm.");
+  }
+  return res.json() as Promise<T>;
+}

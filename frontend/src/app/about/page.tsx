@@ -19,6 +19,7 @@ const TECH = [
   ["Backend", "Python, FastAPI"],
   ["Machine Learning", "Scikit-learn (Logistic Regression, Random Forest, Isolation Forest)"],
   ["Xử lý ngôn ngữ", "NLP: chuẩn hóa tiếng Việt, TF-IDF n-gram từ & ký tự"],
+  ["Giọng nói", "Whisper (faster-whisper): chuyển ghi âm cuộc gọi thành văn bản tiếng Việt"],
   ["Xử lý dữ liệu", "Pandas, NumPy"],
   ["Cơ sở dữ liệu", "Supabase (lưu lịch sử kiểm tra – tùy chọn)"],
   ["Huấn luyện AI", "Google Colab / máy cá nhân (app/train.py)"],

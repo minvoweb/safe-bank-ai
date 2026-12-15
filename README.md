@@ -6,7 +6,7 @@ Nền tảng web ứng dụng AI hỗ trợ **phát hiện, cảnh báo và phò
 |---|---|---|
 | **AI Scam Checker** | Phân tích tin nhắn, đường link lừa đảo | TF-IDF (từ + ký tự) + Logistic Regression; Random Forest cho URL |
 | **Fraud Detection** | Phát hiện giao dịch chuyển tiền bất thường | Random Forest + Isolation Forest |
-| **Trust Check** | Phân tích nội dung cuộc gọi, cảnh báo giả danh | TF-IDF + Logistic Regression + bộ luật |
+| **Trust Check** | Phân tích cuộc gọi (gõ nội dung, **tải file ghi âm** hoặc **ghi âm trực tiếp**), cảnh báo giả danh | Whisper (giọng nói → văn bản) + TF-IDF + Logistic Regression + bộ luật |
 | **Anti-Scam Game** | 10 tình huống mô phỏng lừa đảo, tính điểm và combo | (giao diện) |
 
 Mỗi lần kiểm tra trả về **mức rủi ro Thấp / Trung bình / Cao**, điểm rủi ro 0–100, **danh sách dấu hiệu đáng ngờ kèm bằng chứng**, từ khóa AI chú ý và **đề xuất xử lý**.
@@ -24,7 +24,8 @@ safe-bank-ai/
 │   │   ├── features.py      # NLP tiếng Việt (bỏ dấu), 13 nhóm dấu hiệu, đặc trưng URL
 │   │   ├── data_gen.py      # Sinh dữ liệu giả lập (tin nhắn, cuộc gọi, link, giao dịch)
 │   │   ├── train.py         # Huấn luyện + kiểm thử, xuất models/metrics.json
-│   │   └── db.py            # Lưu lịch sử vào Supabase (tùy chọn) hoặc bộ nhớ tạm
+│   │   ├── db.py            # Lưu lịch sử vào Supabase (tùy chọn) hoặc bộ nhớ tạm
+│   │   └── speech.py        # Chuyển ghi âm thành văn bản tiếng Việt (faster-whisper)
 │   ├── tests/test_api.py    # Kiểm thử tự động (pytest)
 │   ├── train_colab.ipynb    # Notebook huấn luyện trên Google Colab
 │   ├── supabase.sql         # Lệnh tạo bảng trên Supabase
@@ -41,7 +42,7 @@ safe-bank-ai/
 ## 2. Chạy trên máy cá nhân
 
 ### Cần cài trước
-- **Python 3.10 trở lên** – https://www.python.org/downloads/ (Windows: nhớ tick “Add Python to PATH”)
+- **Python 3.10 trở lên** (khuyên dùng 3.12) – https://www.python.org/downloads/ (Windows: nhớ tick “Add Python to PATH”)
 - **Node.js 20 trở lên** – https://nodejs.org (bản LTS)
 
 ### Cách nhanh (Windows)
@@ -57,7 +58,7 @@ safe-bank-ai/
 ```bash
 # Cửa sổ 1 – backend
 cd backend
-python -m venv .venv
+py -m venv .venv                  # máy không có lệnh py thì dùng: python -m venv .venv
 .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 python -m app.train               # huấn luyện mô hình (có thể bỏ qua, server tự train lần đầu)
@@ -76,8 +77,39 @@ npm run dev
 ```bash
 cd backend
 pip install -r requirements-dev.txt
-pytest -q          # 8 bài kiểm thử: tin lừa đảo/an toàn, link, cuộc gọi, giao dịch, thống kê
+pytest -q          # 11 bài kiểm thử: tin lừa đảo/an toàn, link, cuộc gọi, ghi âm, giao dịch, thống kê
 ```
+
+---
+
+## 2b. Phân tích file ghi âm cuộc gọi (Trust Check)
+
+Trang **Trust Check** có 3 cách nhập:
+- **✍️ Nhập nội dung**: gõ lại lời người gọi.
+- **📁 Tải ghi âm**: chọn file ghi âm cuộc gọi (mp3, m4a, wav, ogg, aac, amr…; tối đa 25MB, 10 phút).
+- **🎙️ Ghi âm trực tiếp**: bật loa ngoài cuộc gọi (hoặc phát đoạn ghi âm) gần micro máy tính, bấm ghi âm, bấm dừng là AI phân tích.
+
+Cách hoạt động: file ghi âm → **Whisper** (mô hình nhận dạng giọng nói mã nguồn mở của OpenAI, bản `faster-whisper` chạy trên CPU) chuyển thành văn bản tiếng Việt → mô hình Trust Check phân tích như bình thường. Kết quả hiện cả **nội dung AI nghe được theo từng mốc thời gian**. Nếu AI nghe sai vài chữ, chuyển sang tab “Nhập nội dung” (văn bản đã được điền sẵn) để sửa rồi phân tích lại.
+
+- **Miễn phí, chạy ngay trên máy**, không cần API key, không cần cài ffmpeg.
+- **Lần đầu** phân tích ghi âm, máy cần có Internet để tự tải mô hình giọng nói (khoảng 460MB với mô hình `small`). Mất 1–3 phút, các lần sau dùng lại. **Nên chạy thử một lần trước buổi thi.**
+- Tốc độ: trên laptop thường, 1 phút ghi âm mất khoảng 15–40 giây để chuyển thành văn bản.
+- Đổi mô hình bằng biến môi trường `WHISPER_MODEL` (`tiny`, `base`, `small`, `medium`). `small` là mặc định, nghe tiếng Việt khá tốt. Máy yếu có thể dùng `base` (nhanh hơn, kém chính xác hơn). Windows: trước khi chạy backend gõ `set WHISPER_MODEL=base`.
+- Trên Render gói miễn phí (RAM 512MB), `render.yaml` đã đặt sẵn `WHISPER_MODEL=base`. Máy chủ miễn phí yếu nên phân tích ghi âm online sẽ chậm. **Khi demo phần ghi âm, nên chạy trên laptop.**
+- Trình duyệt chỉ cho dùng micro khi trang chạy ở `localhost` hoặc `https://` (Vercel là https nên dùng được).
+
+---
+
+## 2c. Cập nhật từ bản cũ
+
+Nếu đã chạy bản trước trên máy:
+1. Tắt 2 cửa sổ backend/frontend đang chạy (Ctrl + C, hoặc đóng cửa sổ).
+2. Giải nén file zip mới, **chép đè** lên thư mục `safe-bank-ai` cũ (chọn “Replace”). Giữ nguyên các thư mục `.venv` và `node_modules` để khỏi cài lại từ đầu.
+3. Chạy lại `chay-backend.bat` (tự cài thêm thư viện mới `faster-whisper`), rồi `chay-frontend.bat`.
+
+Nếu dùng **Claude Code** trên máy, chỉ cần nói: *“Giải nén file SAFE_BANK_AI_source.zip mới đè lên thư mục safe-bank-ai, chạy `pip install -r requirements.txt` trong backend bằng môi trường .venv, rồi khởi động lại backend và frontend.”*
+
+Nếu đã đưa lên GitHub/Render/Vercel: chép code mới vào repository rồi commit, Render và Vercel tự deploy lại. Nếu tạo service Render thủ công thì thêm biến `WHISPER_MODEL = base`.
 
 ---
 
@@ -173,6 +205,7 @@ Mở `backend/train_colab.ipynb` trên https://colab.research.google.com, làm t
 |---|---|---|
 | POST | `/api/scam-check` | `{"text": "...", "url": "..."}` |
 | POST | `/api/trust-check` | `{"transcript": "...", "caller": "0912..."}` |
+| POST | `/api/trust-check/audio` | form-data: `file` (mp3, m4a, wav, ogg, webm, aac, amr…, tối đa 25MB / 10 phút), `caller` (tùy chọn) |
 | POST | `/api/fraud-check` | `{"amount", "avg_amount", "hour", "new_recipient", "recipient_age_days", "tx_last_24h", "new_device", "location_change", "on_call", "note"}` |
 | GET | `/api/metrics` | Kết quả kiểm thử mô hình |
 | GET | `/api/stats` | Thống kê lượt kiểm tra |
@@ -183,7 +216,7 @@ Mở `backend/train_colab.ipynb` trên https://colab.research.google.com, làm t
 ## 6. Gợi ý kịch bản demo (3–5 phút)
 1. **Trang chủ** – giới thiệu vấn đề và 4 chức năng.
 2. **AI Scam Checker** – bấm ví dụ “Tin giả mạo ngân hàng” → Rủi ro Cao, chỉ ra link .xyz, đe dọa khóa tài khoản. Sau đó bấm “Tin OTP thật” → Rủi ro Thấp, nhận ra lời nhắc bảo mật.
-3. **Trust Check** – “Giả danh công an” → cảnh báo giả danh, yêu cầu giữ bí mật, số di động cá nhân.
+3. **Trust Check** – “Giả danh công an” → cảnh báo giả danh, yêu cầu giữ bí mật, số di động cá nhân. Sau đó chuyển sang tab **Tải ghi âm**, tải một đoạn ghi âm cuộc gọi giả lập (nhóm tự đóng vai và thu âm bằng điện thoại) để thấy AI nghe và phân tích.
 4. **Fraud Detection** – so sánh “Giao dịch thường ngày” (Thấp) với “Bị lừa chuyển tài khoản an toàn” (Cao).
 5. **Anti-Scam Game** – mời ban giám khảo chơi 2–3 câu.
 6. **Cách hoạt động** – bảng kết quả kiểm thử, công nghệ, cách tính điểm.
