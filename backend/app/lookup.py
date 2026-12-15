@@ -650,6 +650,10 @@ def _points_to_score(p: int) -> float:
 LOGIN_WALL = re.compile(r"log in|dang nhap|sign up|you must log in|log into facebook|create new account|tao tai khoan moi")
 
 
+GENERIC_META = re.compile(r"dang nhap|log in|login|sign up|dang ky|create an account|tao tai khoan|see posts, photos and more|"
+                          r"ket noi voi ban be|connect with friends|watch the latest videos|xem video moi nhat|zalo web|^facebook$|^tiktok")
+
+
 def fetch_social_public(v: str) -> dict:
     """Đọc phần CÔNG KHAI của trang (thẻ og:title/description, chữ hiển thị). Facebook/TikTok thường chặn khi chưa đăng nhập:
     khi đó ghi rõ là không đọc được, không đoán."""
@@ -665,10 +669,21 @@ def fetch_social_public(v: str) -> dict:
         if m and m.group(1).strip():
             meta[prop] = webcheck.unescape(m.group(1).strip())
     text = webcheck.page_text(html)
+    # Bỏ thẻ mô tả chung chung của nền tảng ("Đăng nhập Facebook…", "Log in or sign up…") – đó không phải nội dung của Trang.
+    meta = {k: x for k, x in meta.items() if not GENERIC_META.search(normalize_text(x))}
     parts = list(dict.fromkeys(meta.values()))
     useful = " ".join(parts)
-    wall = bool(LOGIN_WALL.search(normalize_text(text[:3000]))) and len(useful) < 60
-    if wall:
+    host = (page.get("final_url") or url).split("//")[-1].split("/")[0].lower()
+    on_platform = any(host == d or host.endswith("." + d) for d in PLATFORMS)
+    wall = bool(LOGIN_WALL.search(normalize_text(text[:3000]))) or bool(LOGIN_WALL.search(normalize_text((page.get("final_url") or "").lower())))
+    if on_platform:
+        # Chữ trên giao diện Facebook/TikTok (nút đăng nhập, "Quên mật khẩu?", chân trang...) KHÔNG phải nội dung của Trang
+        # → chỉ dùng thẻ mô tả công khai của chính Trang. Trước đây chữ "mật khẩu" của khung đăng nhập làm mọi trang bị báo đòi mật khẩu.
+        if len(useful) < 30:
+            return {"ok": False, "reason": "Trang yêu cầu đăng nhập nên không đọc được nội dung công khai" if wall else
+                    "Trang không có mô tả công khai đọc được", "meta": meta}
+        return {"ok": True, "text": useful, "meta": meta, "final_url": page.get("final_url"), "reason": None}
+    if wall and len(useful) < 60:
         return {"ok": False, "reason": "Trang yêu cầu đăng nhập nên không đọc được nội dung công khai", "meta": meta}
     body = useful + "\n" + text[:8000]
     return {"ok": len(body.strip()) > 40, "text": body.strip(), "meta": meta, "final_url": page.get("final_url"),

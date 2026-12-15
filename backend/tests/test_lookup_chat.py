@@ -155,3 +155,20 @@ def test_chat_groq_fallback_model(monkeypatch):
     monkeypatch.setattr(chat, "GROQ_CHAT_URL", f"http://127.0.0.1:{srv.server_port}/")
     r = c.post("/api/chat", json={"message": "Nó bảo đọc mã OTP 123456 cho nó"}).json()
     assert r["engine"].startswith("Groq") and len(_Chat.calls) == 2 and "Rủi ro cao" in r["reply"]
+
+
+def test_social_login_wall_not_scam(monkeypatch):
+    """Khung đăng nhập Facebook ("Quên mật khẩu?", "Đăng nhập") không được coi là Trang đòi mật khẩu."""
+    from app import lookup, webcheck
+    html = ('<html><head><meta property="og:title" content="Facebook"><meta name="description" content="Đăng nhập Facebook để kết nối với bạn bè">'
+            '</head><body>Email hoặc số điện thoại Mật khẩu Đăng nhập Quên mật khẩu? Tạo tài khoản mới. Tạo Trang dành cho người nổi tiếng, '
+            'thương hiệu hoặc doanh nghiệp. Chuyển tiền nhanh Zalo Telegram nạp tiền kiếm tiền.</body></html>')
+    monkeypatch.setattr(webcheck, "fetch", lambda url, *a, **k: {"ok": True, "html": html, "final_url": url})
+    r = lookup.check_social("https://www.facebook.com/VCBOfficial")
+    assert r["risk"]["score"] < 25 and not r["risk"]["emergency"], r["signals"]
+    # trang có mô tả công khai đáng ngờ vẫn bị bắt
+    html2 = ('<html><head><meta property="og:description" content="Hỗ trợ lấy lại tiền bị lừa, nộp phí hồ sơ 2 triệu trước, cam kết thu hồi 100%">'
+             '</head><body>Đăng nhập Quên mật khẩu?</body></html>')
+    monkeypatch.setattr(webcheck, "fetch", lambda url, *a, **k: {"ok": True, "html": html2, "final_url": url})
+    r2 = lookup.check_social("https://www.facebook.com/laylaitienbilua")
+    assert r2["risk"]["score"] >= 25
