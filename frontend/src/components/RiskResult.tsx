@@ -94,6 +94,16 @@ export default function RiskResultView({ result, extra, titles }: { result: Risk
             <span className="text-center">50–74 Cao</span>
             <span className="text-right">75–100 Rất cao</span>
           </div>
+          {result.risk?.floor && result.risk.formula_score !== undefined && (
+            <p className="mt-1 text-xs text-slate-600">
+              Điểm theo công thức: {Math.round(result.risk.formula_score)} · Áp sàn cảnh báo {Math.round(result.risk.floor.score)} vì {result.risk.floor.reasons[0]?.toLowerCase()}
+            </p>
+          )}
+          {result.scenario_label && (
+            <p className="mt-3 rounded-xl bg-slate-100 px-3 py-2 text-base text-slate-800" data-testid="scenario-label">
+              <span className="font-semibold">Kịch bản nghi ngờ: </span>{result.scenario_label}
+            </p>
+          )}
           {result.risk && result.risk.score_max > result.risk.score && (
             <p className="mt-1 text-xs text-slate-500">Khoảng điểm có thể: {Math.round(result.risk.score)}–{Math.round(result.risk.score_max)} (còn {100 - result.risk.coverage}% trọng số chưa xác định)</p>
           )}
@@ -122,19 +132,6 @@ export default function RiskResultView({ result, extra, titles }: { result: Risk
         {result.info && Object.keys(result.info).some((k) => !k.startsWith("_")) && <InfoTable data={result.info} title="Thông tin nhận dạng" />}
 
         {result.intent && (result.intent.elements.length > 0 || result.intent.assessment) && <IntentPanel it={result.intent} />}
-
-        {(!!result.scenarios?.length || !!result.labels?.length) && (
-          <div className="rounded-xl border border-slate-200 p-3 text-sm">
-            {!!result.scenarios?.length && (
-              <p><span className="font-semibold text-slate-700">Khớp kịch bản: </span>{result.scenarios.join(" · ")}</p>
-            )}
-            {!!result.labels?.length && (
-              <div className="mt-1 flex flex-wrap gap-1.5">
-                {result.labels.map((l) => <span key={l} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{l}</span>)}
-              </div>
-            )}
-          </div>
-        )}
 
         {extra}
 
@@ -239,7 +236,7 @@ export function IntentPanel({ it }: { it: Intent }) {
       )}
       {m && (
         <details className="mt-3 rounded-lg bg-white p-3 ring-1 ring-slate-200" open>
-          <summary className="cursor-pointer font-semibold text-slate-800">Kịch bản {m.complete ? "khớp" : "gần giống"}: {m.id} – {m.title}</summary>
+          <summary className="cursor-pointer font-semibold text-slate-800">Kịch bản {m.complete ? "khớp" : "gần giống"}: {m.title}</summary>
           <p className="mt-2 text-xs font-semibold text-slate-500">Kịch bản thường diễn ra</p>
           <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-xs text-slate-600">{m.stages.map((x, i) => <li key={i}>{x}</li>)}</ol>
           {!!m.key_points.length && <p className="mt-2 text-xs"><b>Điểm mấu chốt:</b> {m.key_points.join(" ")}</p>}

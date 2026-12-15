@@ -81,6 +81,7 @@ class Risk:
         self.signals: list[dict] = []
         self.evidence: list[dict] = []
         self.emergencies: list[str] = []
+        self.floors: list[tuple[float, str]] = []
 
     # --- AI Detection đổ dấu hiệu vào ---
     def hit(self, crit: str, s: int, message: str, evidence: str = "", source: str = "Bộ luật nhận diện", tier: str = "ai",
@@ -116,6 +117,11 @@ class Risk:
         if reason not in self.emergencies:
             self.emergencies.append(reason)
 
+    def floor(self, points: float, reason: str):
+        """Sàn điểm cho tín hiệu cứng (nhóm bổ sung, lệch đặc tả gốc – đã được duyệt). Điểm theo công thức vẫn được giữ và hiển thị."""
+        if all(r != reason for _, r in self.floors):
+            self.floors.append((float(points), reason))
+
     def s_of(self, crit: str):
         return self.rows[crit]["s"]
 
@@ -138,6 +144,14 @@ class Risk:
                          "points": None if pts is None else round(pts, 2),
                          "evidence": row["evidence"][:4], "notes": row["notes"][:3], "sources": row["sources"]})
         cov = known_w
+        formula = r_min
+        fl = list(self.floors)
+        if self.emergencies:
+            fl.append((float(config().get("floors", {}).get("emergency", 75)), "Có cảnh báo khẩn cấp: " + "; ".join(self.emergencies)))
+        applied = [(p, why) for p, why in fl if p > formula]
+        if applied:
+            r_min = max(p for p, _ in applied)
+            r_max = max(r_max, r_min)
         label, code = level_of_points(r_min)
         insufficient = cov < config().get("min_coverage", 50) and r_min < 25
         if insufficient:
@@ -147,6 +161,10 @@ class Risk:
             label = "Cảnh báo khẩn cấp"
         return {"object": self.obj, "object_title": self.spec["title"], "weights_origin": self.spec["origin"],
                 "formula": "R = Σ Wᵢ × Sᵢ / 4", "score": round(r_min, 1), "score_max": round(r_max, 1),
+                "formula_score": round(formula, 1),
+                "floor": ({"score": round(r_min, 1), "reasons": [why for _, why in sorted(applied, key=lambda x: -x[0])],
+                           "note": "Sàn cảnh báo cho tín hiệu cứng (nhóm bổ sung ngoài đặc tả): điểm không thấp hơn mức này dù công thức cho điểm thấp hơn."}
+                          if applied else None),
                 "coverage": round(cov), "rows": rows, "level": label, "level_code": code,
                 "band": level_of_points(r_min)[0], "insufficient_data": insufficient,
                 "emergency": self.emergencies,

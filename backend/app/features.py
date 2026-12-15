@@ -42,7 +42,7 @@ TEXT_RULES = [
     ("credentials", [r"mat khau", r"ten dang nhap", r"\bcvv\b", r"xe ve ve", r"so the", r"ngay het han", r"ma pin"], 0.3,
      "Đòi thông tin bảo mật (mật khẩu, số thẻ, CVV, mã PIN)."),
     ("urgent", [r"\bgap\b", r"khan cap", r"ngay lap tuc", r"trong (vong )?\d+ ?(phut|gio|h)\b", r"sau \d+ ?(gio|h)\b",
-                r"chi con", r"ngay hom nay", r"khong kip"], 0.15,
+                r"chi con", r"ngay hom nay", r"khong kip", r"han chot", r"het han (trong|hom nay|ngay)"], 0.15,
      "Tạo áp lực thời gian, thúc giục hành động gấp."),
     ("threat", [r"bi khoa", r"phong toa", r"tam khoa", r"bi huy", r"cat dien", r"xu ly theo phap luat", r"toa an",
                 r"bao cong an", r"bi phat", r"khoa 2 chieu"], 0.2,
@@ -51,7 +51,7 @@ TEXT_RULES = [
                r"may man (trung|nhan|duoc)", r"vong quay (may man)?", r"rut thuong", r"nhan (giai|thuong|phan thuong)", r"giai (dac biet|nhat|nhi|ba)",
                r"phan qua", r"boc tham", r"(duoc )?(tang|tri an) (mien phi|1|mot)", r"chuong trinh (khuyen mai|tri an|uu dai|quay so)",
                r"qua (tu|gui tu|o) (my|uc|anh|phap|duc|nhat|han|nuoc ngoai|chau au)", r"(gui|tang) qua (ve|cho)", r"lai (suat )?0 ?%",
-               r"khong can the chap", r"\d+ ?%/ ?(thang|tuan|ngay)", r"cam ket (khong rui ro|hoan von|loi nhuan)"], 0.2,
+               r"khong can the chap"], 0.2,
      "Hứa hẹn phần thưởng, hoàn tiền hoặc lợi nhuận phi thực tế."),
     ("transfer", [r"chuyen (gap|ngay|truoc|toan bo|lai|tien vao|het)", r"tai khoan (tam giu|an toan|tam thoi)", r"nap \d",
                   r"phi (thue|bao hiem|giao lai)", r"chuyen nham", r"chuyen (\w+ ){0,4}(trieu|ty|nghin|ngan)\b",
@@ -75,7 +75,8 @@ TEXT_RULES = [
     ("biometric", [r"sinh trac hoc", r"quay video khuon mat", r"anh (hai|2) mat (can cuoc|cccd)", r"\bvneid\b", r"dinh danh"], 0.15,
      "Lấy cớ cập nhật sinh trắc học/định danh để thu thập khuôn mặt, giấy tờ (có thể bị dùng cho Deepfake)."),
     ("investment", [r"loi nhuan", r"dau tu", r"x2 tai khoan", r"x2 von", r"san (giao dich|forex|coin)", r"\bforex\b",
-                    r"tien ao", r"usdt", r"chuyen gia (tai chinh|dau tu)", r"nhom kin", r"bao lai", r"hoan von"], 0.15,
+                    r"tien ao", r"usdt", r"chuyen gia (tai chinh|dau tu)", r"nhom kin", r"bao lai", r"hoan von",
+                    r"\d+ ?%/ ?(thang|tuan|ngay)", r"\d+ ?% (mot|moi|1) (thang|tuan|ngay)", r"cam ket (khong rui ro|khong lo|hoan von|loi nhuan)"], 0.15,
      "Lời mời đầu tư hứa hẹn lợi nhuận / sàn giao dịch không rõ nguồn gốc – dấu hiệu lừa đảo đầu tư."),
     ("job_scam", [r"viec nhe luong cao", r"lam tai nha", r"cong tac vien", r"chot don", r"nhiem vu", r"hoa hong"], 0.2,
      "Dấu hiệu lừa đảo tuyển dụng/làm nhiệm vụ nhận hoa hồng."),
@@ -130,7 +131,8 @@ TEXT_RULES = [
     ("recovery_scam", [r"lay lai tien (bi lua|da mat)", r"thu hoi (tien|tai san) (bi lua|bi mat)", r"(luat su|hacker|cong an).{0,30}(lay lai|thu hoi)",
                        r"cam ket (lay lai|thu hoi) \d+ ?%"], 0.3,
      "“Dịch vụ lấy lại tiền bị lừa” – thủ đoạn lừa đảo lần hai, thường đòi phí hoặc OTP."),
-    ("contact_offplatform", [r"\bzalo\b", r"telegram", r"lien he (ngay )?(so )?0\d{8,}", r"\b0\d{9}\b"], 0.1,
+    ("contact_offplatform", [r"\bzalo\b", r"telegram", r"lien he (ngay )?(so )?0[35789]\d{8}\b",
+                            r"(?<!tk )(?<!stk )(?<!khoan )(?<!so tai khoan )\b0[35789]\d{8}\b"], 0.1,  # số di động, không phải số TK
      "Dẫn dụ liên hệ qua Zalo/Telegram/số điện thoại cá nhân thay vì kênh chính thức."),
 ]
 
@@ -145,8 +147,13 @@ SAFE_RULES = [
 
 
 # Câu phủ định kiểu "ngân hàng KHÔNG BAO GIỜ yêu cầu cung cấp OTP" là lời nhắc an toàn, không phải dấu hiệu lừa đảo.
-NEGATION_RE = re.compile(r"\b(khong (bao gio |he |duoc )?|(?<!ung )(?<!su )(?<!tin )dung (bao gio )?|tuyet doi khong |chang bao gio |ko )"
-                         r"(yeu cau|cung cap|hoi|xin|chia se|tiet lo|doc|gui|bam|cai|nhan vao|truy cap|chuyen)[^.!?\n]{0,60}"
+# Câu PHỦ ĐỊNH của ngân hàng thật ("không bao giờ yêu cầu", "không cần cung cấp mật khẩu hay mã OTP") không phải là đòi OTP.
+# Phần bị xóa dừng lại ở các từ chuyển ý ("chỉ cần", "nhưng", "vui lòng"...) để câu lừa kiểu
+# "không cần ra quầy, chỉ cần đọc mã OTP" vẫn bị bắt.
+_NEG_SPAN = r"(?:(?!\b(?:chi can|chi viec|nhung|vui long|hay doc|hay gui|hay nhap|hay cung cap|roi doc|sau do|thi)\b)[^.!?\n]){0,60}"
+NEGATION_RE = re.compile(r"\b(khong ((bao gio|he|duoc|can|nen|phai|bao gio can|bao gio duoc|duoc phep) )?|(?<!ung )(?<!su )(?<!tin )dung (bao gio |nen )?"
+                         r"|tuyet doi khong (duoc |nen )?|chang bao gio |khong ai duoc |ko (can |duoc )?)"
+                         r"(yeu cau|cung cap|hoi|xin|chia se|tiet lo|doc|gui|bam|cai|nhan vao|truy cap|chuyen|nhap|dua)" + _NEG_SPAN +
                          r"|\b(khong|ko|chang) (phai |can |he )?(thu|nop|dong|thanh toan|tra|mat|ton)( them)?( bat ky| bat cu)?( (khoan|dong|chi))? (phi|tien|le phi|thue|dong nao)[^.!?\n]{0,20}")
 
 

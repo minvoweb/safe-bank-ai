@@ -55,6 +55,10 @@ def _db_to_risk(rk: Risk, db_res: dict, label: str, verified_crit: str, communit
     for e in db_res["verified"]:
         rk.hit(verified_crit, 4, f"{label} có trong danh sách cảnh báo: {e['category']}.", e.get("note", ""),
                source=SAMPLE_DB, tier="sample_db")
+    if db_res["verified"]:
+        from .risk_engine import config as _cfg
+        rk.floor(_cfg().get("floors", {}).get("verified_db", 75),
+                 f"{label} trùng danh sách cảnh báo đã xác minh (bản demo dùng dữ liệu mẫu)")
     if not db_res["verified"]:
         rk.checked(verified_crit, "Không có trong danh sách cảnh báo", source=SAMPLE_DB, tier="sample_db")
     n = db_res["community"]["count"]

@@ -33,24 +33,24 @@ IMPERSONATE = {"authority", "impersonate_bank", "relative", "family_emergency", 
 MONEY = {"transfer", "fee_first", "pay_to_receive"}
 SCENARIOS = [
     # (điểm sàn, điều kiện, tên kịch bản)
-    (0.85, lambda c: "otp" in c, "Xin mã OTP / mã xác thực (F02 – giả danh ngân hàng, chiếm đoạt tài khoản)"),
+    (0.85, lambda c: "otp" in c, "Xin mã OTP / mã xác thực để chiếm tài khoản"),
     (0.85, lambda c: "credentials" in c, "Đòi mật khẩu, số thẻ, CVV, mã PIN"),
-    (0.85, lambda c: "remote_app" in c, "Dụ cài ứng dụng lạ / cấp quyền điều khiển máy (F07)"),
-    (0.85, lambda c: c & MONEY and c & {"authority"}, "Giả danh công an, viện kiểm sát yêu cầu chuyển tiền (F01)"),
-    (0.8, lambda c: c & MONEY and c & {"family_emergency", "relative"}, "Giả danh người thân cần tiền gấp – có thể Deepfake (S04)"),
-    (0.8, lambda c: c & MONEY and "impersonate_bank" in c, "Giả danh nhân viên ngân hàng yêu cầu chuyển tiền / đóng phí (F02)"),
+    (0.85, lambda c: "remote_app" in c, "Dụ cài ứng dụng lạ / cấp quyền điều khiển điện thoại"),
+    (0.85, lambda c: c & MONEY and c & {"authority"}, "Giả danh công an / viện kiểm sát yêu cầu chuyển tiền"),
+    (0.8, lambda c: c & MONEY and c & {"family_emergency", "relative"}, "Giả danh người thân cần tiền gấp (có thể dùng Deepfake)"),
+    (0.8, lambda c: c & MONEY and "impersonate_bank" in c, "Giả danh nhân viên ngân hàng yêu cầu chuyển tiền / đóng phí"),
     (0.75, lambda c: c & MONEY and "secrecy" in c, "Yêu cầu chuyển tiền và giữ bí mật"),
     (0.7, lambda c: "suspicious_link" in c and c & (IMPERSONATE | {"delivery_refund", "threat", "prize", "card_upgrade"}),
-     "Gửi link / QR kèm mạo danh hoặc đe dọa (phishing – F02, F10)"),
-    (0.75, lambda c: "investment" in c and c & (MONEY | {"prize"}), "Mời đầu tư lợi nhuận cao, nạp tiền (F04)"),
-    (0.8, lambda c: "job_scam" in c and c & MONEY, "Việc làm online, nạp tiền làm nhiệm vụ (F06)"),
-    (0.8, lambda c: "prize" in c and c & MONEY, "Trúng thưởng / quà tặng nhưng phải đóng phí trước (F08)"),
+     "Gửi link / mã QR kèm mạo danh hoặc đe dọa (link giả mạo)"),
+    (0.82, lambda c: "investment" in c and c & (MONEY | {"prize"}), "Lừa đảo đầu tư / lợi nhuận cao bất thường"),
+    (0.8, lambda c: "job_scam" in c and c & MONEY, "Việc nhẹ lương cao, nạp tiền làm nhiệm vụ"),
+    (0.8, lambda c: "prize" in c and c & MONEY, "Trúng thưởng / quà tặng nhưng phải đóng phí trước"),
     (0.8, lambda c: "customs_gift" in c and c & (MONEY | {"prize"}), "Quà từ nước ngoài bị “hải quan giữ”, đòi phí (lừa tình cảm)"),
     (0.8, lambda c: "pay_to_receive" in c, "Bắt nộp tiền trước mới được nhận thưởng / quà / tiền / khoản vay (lừa ứng trước phí)"),
     (0.65, lambda c: "shop_deposit" in c, "Mua hàng online bị đòi cọc / chuyển khoản trước"),
     (0.75, lambda c: "loan" in c and c & MONEY, "Hứa giải ngân khoản vay nhưng đòi phí trước"),
     (0.65, lambda c: "personal_id" in c and c & IMPERSONATE, "Mạo danh để thu thập CCCD / khuôn mặt"),
-    (0.65, lambda c: "delivery_refund" in c and c & MONEY, "Giả shipper / sàn TMĐT đòi phí, hoàn tiền (F10)"),
+    (0.65, lambda c: "delivery_refund" in c and c & MONEY, "Giả shipper / sàn thương mại điện tử đòi phí, hoàn tiền"),
     (0.6, lambda c: "threat" in c and c & IMPERSONATE, "Mạo danh kèm đe dọa khóa tài khoản / xử lý pháp luật"),
     (0.8, lambda c: "extortion" in c, "Đe dọa phát tán ảnh/video nhạy cảm để tống tiền (có thể deepfake)"),
     (0.65, lambda c: "account_rental" in c, "Thuê/mượn tài khoản ngân hàng, SIM, nhận hộ tiền"),
@@ -75,6 +75,34 @@ LABEL_VI = {"impersonation": "Giả danh", "phishing_or_credential_theft": "Đá
 def labels_of(codes: set[str]) -> list[str]:
     out = [lb for lb, cs in LABEL_MAP.items() if codes & cs]
     return [LABEL_VI[x] for x in (out or ["benign_or_unverified"])]
+
+
+# Nhãn kịch bản NGẮN, THỐNG NHẤT cho mọi nơi hiển thị (ưu tiên thư viện kịch bản K01–K20, mã nội bộ không hiện ra ngoài)
+SHORT_LABEL = {
+    "K01": "Giả danh công an / viện kiểm sát", "K02": "“Bắt cóc online” – cô lập nạn nhân", "K03": "Giả danh nhân viên ngân hàng",
+    "K04": "Tin nhắn mạo danh thương hiệu", "K05": "Giả người thân / bạn bè vay tiền gấp", "K06": "Giả giáo viên / y tế báo người thân cấp cứu",
+    "K07": "Trúng thưởng nhưng phải nộp phí trước", "K08": "Quà từ nước ngoài bị “hải quan giữ”", "K09": "Việc nhẹ lương cao / làm nhiệm vụ",
+    "K10": "Lừa đảo đầu tư / lợi nhuận cao bất thường", "K11": "Vay online đòi phí trước khi giải ngân", "K12": "Giả danh shipper / sàn thương mại điện tử",
+    "K13": "Chuyển nhầm tiền rồi đòi lại", "K14": "Giả danh điện lực, nhà mạng, BHXH, thuế, cán bộ địa phương",
+    "K15": "Dịch vụ “lấy lại tiền bị lừa”", "K16": "Thuê / mua / mượn tài khoản ngân hàng", "K17": "Mua bán online bị đòi cọc trước",
+    "K18": "Tống tiền bằng ảnh / video nhạy cảm", "K19": "Cuộc gọi nháy máy từ số quốc tế", "K20": "Chiếm tài khoản mạng xã hội / Zalo",
+}
+_ASK = [("otp", "OTP", " xin mã OTP"), ("credentials", "mật khẩu", " xin mật khẩu / thông tin thẻ"), ("remote_app", "ứng dụng", " dụ cài ứng dụng lạ")]
+
+
+def scenario_label(codes: set[str], scenarios: list[str], it: dict | None) -> str | None:
+    """Một nhãn duy nhất cho kịch bản nghi ngờ."""
+    m0 = (it or {}).get("matches") or []
+    if m0 and float((it or {}).get("score") or 0) >= 0.4:
+        lb = SHORT_LABEL.get(m0[0]["id"], m0[0]["title"])
+    elif scenarios:
+        return scenarios[0]
+    else:
+        return None
+    for code, word, suffix in _ASK:
+        if code in codes and word.lower() not in lb.lower():
+            return lb + suffix
+    return lb
 
 
 def _merge_intent(score: float, it: dict | None) -> float:
@@ -171,7 +199,7 @@ def _text_engine(kind: str, text: str, floor: float, scenarios: list[str], ml_pr
         if it and (it.get("score") or 0) >= 0.4:
             m0 = (it.get("matches") or [None])[0]
             rk.hit("scenario", _s_from(float(it["score"])),
-                   "Phân tích ý đồ: " + (f"{m0['id']} – {m0['title']}" if m0 else (it.get("assessment") or it.get("reasoning", ""))[:160]),
+                   "Phân tích ý đồ: giống kịch bản “" + (SHORT_LABEL.get(m0['id'], m0['title']) + "”" if m0 else (it.get("assessment") or it.get("reasoning", ""))[:160]),
                    "; ".join(it.get("evidence", [])[:1]), source=f"Phân tích ý đồ ({it.get('engine', 'luật')})", signal=False)
         if ml_prob >= 0.65:
             rk.hit("scenario", 2 if ml_prob >= 0.85 else 1, f"Mô hình học máy đánh giá nội dung giống mẫu lừa đảo ({ml_prob*100:.0f}%).", "",
@@ -186,6 +214,10 @@ def _text_engine(kind: str, text: str, floor: float, scenarios: list[str], ml_pr
                    source="Tổng hợp nhiều bộ phát hiện", signal=False)
     if text and (rk.s_of("scenario") or 0) >= 4 and (rk.s_of("money_request") or 0) == 3:
         rk.hit("money_request", 4, "Yêu cầu chuyển tiền nằm trong một kịch bản lừa đảo đã biết.", "", source=src, signal=False)
+    if text and (rk.s_of("scenario") or 0) >= 4 and (rk.s_of("money_request") or 0) >= 3:
+        from .risk_engine import config as _cfg
+        rk.floor(_cfg().get("floors", {}).get("scenario_money", 60),
+                 "Khớp trọn một kịch bản lừa đảo đã biết và có yêu cầu chuyển / nạp tiền")
     if rk.s_of("scenario") is None and text:
         rk.checked("scenario", "Không khớp kịch bản lừa đảo nào", source=src, tier="ai")
     if not text:
@@ -378,6 +410,7 @@ def analyze_message(text: str, url: str | None = None, use_llm: bool = False):
         "signals": _dedup(signals), "safe_signals": list(dict.fromkeys(safe_signals)),
         "keywords": keywords, "urls": url_results,
         "scenarios": scenarios, "scenario_floor": round(floor, 2), "labels": labels_of({h["code"] for h in hits}) if text else [],
+        "scenario_label": scenario_label({h["code"] for h in hits}, scenarios, it) if text else None,
     }
     return apply(res, rk.result(None, None, MSG_LIMITS), SCAM_ADVICE)
 
@@ -415,6 +448,7 @@ def analyze_call(transcript: str, caller: str | None = None, use_llm: bool = Fal
         "signals": _dedup(signals), "safe_signals": [h["message"] for h in safe],
         "keywords": top_keywords(m.call, t) if ml_prob > 0.4 else [],
         "scenarios": scenarios, "scenario_floor": round(floor, 2), "labels": labels_of({h["code"] for h in hits}),
+        "scenario_label": scenario_label({h["code"] for h in hits}, scenarios, it),
     }
     res = apply(res, rk.result(None, None, MSG_LIMITS + ["Số hiển thị khi gọi đến có thể bị giả mạo (caller ID spoofing)."]), CALL_ADVICE)
     res["impersonation_suspected"] = bool(rk.s_of("impersonation")) and res["level_code"] != "low"

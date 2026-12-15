@@ -76,7 +76,16 @@ export function ScoreTable({ r }: { r: RiskBlock }) {
             ))}
           </tbody>
           <tfoot className="bg-slate-50 font-bold">
-            <tr><td className="p-2">Tổng</td><td className="p-2 text-right">100%</td><td /><td className="p-2 text-right">{r.score.toLocaleString("vi-VN")}</td></tr>
+            <tr><td className="p-2">Tổng theo công thức</td><td className="p-2 text-right">100%</td><td /><td className="p-2 text-right">{(r.formula_score ?? r.score).toLocaleString("vi-VN")}</td></tr>
+            {r.floor && (
+              <tr className="bg-red-50 text-red-800">
+                <td className="p-2" colSpan={3}>
+                  Áp sàn cảnh báo: {r.floor.reasons.join("; ")}
+                  <span className="block text-[11px] font-normal text-red-700/80">{r.floor.note}</span>
+                </td>
+                <td className="p-2 text-right">{r.floor.score.toLocaleString("vi-VN")}</td>
+              </tr>
+            )}
           </tfoot>
         </table>
       </div>

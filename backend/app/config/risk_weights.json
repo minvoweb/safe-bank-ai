@@ -7,6 +7,7 @@
     {"max": 101, "label": "Rủi ro rất cao", "code": "high", "meaning": "Có bằng chứng hoặc nhiều tín hiệu nghiêm trọng."}
   ],
   "min_coverage": 50,
+  "floors": {"_ghi_chu": "Sàn cảnh báo cho tín hiệu cứng – nhóm bổ sung, LỆCH đặc tả gốc (đã duyệt 15/12/2026). Bảng tính vẫn hiện điểm theo công thức.", "emergency": 75, "verified_db": 75, "scenario_money": 60},
   "objects": {
     "phone": {"title": "Số điện thoại", "origin": "Đặc tả SAFE TRANSFER (bảng A)", "criteria": [
       {"id": "verified_report", "label": "Có phản ánh lừa đảo được xác minh", "weight": 30},

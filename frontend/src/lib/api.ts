@@ -21,6 +21,7 @@ export type RiskResult = {
   db?: { value: string; verified: number; community: number };
   scenarios?: string[];
   labels?: string[];
+  scenario_label?: string | null;
   knowledge?: KnowledgeHit[];
   intent?: Intent | null;
   legacy_score?: number;
@@ -40,6 +41,7 @@ export type RiskBlock = {
   object: string; object_title: string; weights_origin: string; formula: string; score: number; score_max: number;
   coverage: number; rows: RiskRow[]; level: string; level_code: "low" | "medium" | "high"; band: string;
   insufficient_data: boolean; emergency: string[]; note: string;
+  formula_score?: number; floor?: { score: number; reasons: string[]; note: string } | null;
 };
 export type VStatus = "verified" | "unverified" | "suspicious" | "unknown";
 export type Dim = { status: VStatus; label: string; note: string };

@@ -55,7 +55,9 @@ def test_emergency_and_confidence_separate():
     rk.hit("otp_request", 4, "đòi OTP")
     rk.emergency("Có yêu cầu cung cấp mã OTP")
     r = rk.compute()
-    assert r["score"] == 15 and r["level_code"] == "high" and r["level"] == "Cảnh báo khẩn cấp"
+    # Điểm theo công thức vẫn là 15, nhưng cảnh báo khẩn cấp áp sàn 75 (đã duyệt, lệch đặc tả)
+    assert r["formula_score"] == 15 and r["score"] == 75 and r["floor"]["reasons"]
+    assert r["level_code"] == "high" and r["level"] == "Cảnh báo khẩn cấp"
     conf = rk.confidence()
     assert conf["level"] == "Thấp" and "KHÔNG nhân" in conf["note"]
 
@@ -128,8 +130,41 @@ def test_social_official_site_compare():
 def test_message_score_table_and_ocr(monkeypatch):
     r = c.post("/api/scam-check", json={"text": "Chúc mừng bạn trúng xe máy SH, vui lòng nộp phí 2 triệu trước để nhận thưởng"}).json()
     assert r["risk"]["object"] == "message" and r["level_code"] == "high"
-    assert sum(x["points"] or 0 for x in r["risk"]["rows"]) == r["risk"]["score"]
+    assert sum(x["points"] or 0 for x in r["risk"]["rows"]) == r["risk"]["formula_score"]
+    assert r["risk"]["score"] >= r["risk"]["formula_score"]
     monkeypatch.setattr(statement, "image_to_text", lambda raw, mime: ("Tin nhắn: nộp phí nhận thưởng", "test"))
     o = c.post("/api/ocr", files={"file": ("a.png", b"\x89PNG....", "image/png")}).json()
     assert o["text"].startswith("Tin nhắn")
     assert c.get("/api/risk/config").json()["objects"]["email"]["criteria"][0]["weight"] == 25
+
+
+def test_floors_for_hard_signals():
+    """Các ca trong báo cáo test 15/12: điểm đích sau khi áp sàn."""
+    from app.analyzers import analyze_call, analyze_message
+    from app import lookup
+    police = analyze_call("Tôi là cán bộ công an quận, anh đang liên quan đến đường dây rửa tiền. Anh phải chuyển toàn bộ tiền "
+                          "trong tài khoản sang tài khoản tạm giữ của cơ quan điều tra để xác minh, không được nói với ai.")
+    assert police["risk"]["score"] >= 75 and police["risk"]["emergency"]
+    inv = analyze_message("Cơ hội đầu tư tiền ảo cùng chuyên gia, lợi nhuận 30%/tháng, cam kết không lỗ. Nạp 50 triệu vào tài khoản sàn "
+                          "để bắt đầu, hôm nay là hạn chót nhận ưu đãi.")
+    assert 60 <= inv["risk"]["score"] < 75 and not inv["risk"]["emergency"]
+    assert inv["scenario_label"] == "Lừa đảo đầu tư / lợi nhuận cao bất thường"
+    ship = analyze_message("Chào chị, em là shipper giao hàng Shopee, đơn của chị bị lỗi địa chỉ. Chị đọc giúp em mã OTP vừa gửi "
+                           "về điện thoại để em xác nhận giao lại nhé.")
+    assert ship["risk"]["score"] >= 75 and ship["risk"]["emergency"]
+    assert "shipper" in ship["scenario_label"] and "OTP" in ship["scenario_label"]
+    assert lookup.check_phone("0123456789")["risk"]["score"] >= 75
+
+
+def test_genuine_bank_messages_low():
+    from app.analyzers import analyze_message
+    for t in ["Vietcombank thông báo: Vietcombank không bao giờ yêu cầu khách hàng cung cấp thông tin qua tin nhắn. Quý khách không cần "
+              "cung cấp mật khẩu hay mã OTP cho bất kỳ ai, kể cả nhân viên ngân hàng. Hotline 1900545413.",
+              "Vietcombank: TK 0123456789 +2.000.000 VND lúc 09:15 15/12/2026. Số dư: 15.230.000 VND. Chi tiết liên hệ 1900545413.",
+              "Ma OTP cua ban la 482913. Tuyet doi khong cung cap ma nay cho bat ky ai. Vietcombank"]:
+        r = analyze_message(t)
+        assert r["risk"]["score"] < 25 and not r["risk"]["emergency"]
+        assert all("nhắc đến mã OTP" in x["message"] for x in r["signals"]), (t, r["signals"])
+    # câu lừa vẫn phải bị bắt dù có chữ "không cần"
+    r = analyze_message("Anh không cần ra quầy, chỉ cần đọc mã OTP cho em là xong")
+    assert r["risk"]["emergency"]
