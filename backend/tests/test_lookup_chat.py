@@ -70,9 +70,15 @@ def test_qr_crc_tampered():
 
 
 def test_social_and_email():
-    r = c.post("/api/check/social", json={"link": "facebook.com/hotro.khachhang.nganhang24h"}).json()
-    assert r["level_code"] != "low" and r["risk"]["rows"][1]["s"] == 3
-    r = c.post("/api/check/social", json={"link": "https://www.facebook.com/nguyen.van.an.1999"}).json()
+    # Link Facebook không được nhận nữa (PQ 15/12): báo hướng dẫn dùng ảnh chụp / nội dung / bấm chọn
+    for link in ("facebook.com/hotro.khachhang.nganhang24h", "https://www.facebook.com/nguyen.van.an.1999", "m.facebook.com/x", "fb.com/abc"):
+        rr = c.post("/api/check/social", json={"link": link})
+        assert rr.status_code == 400 and "Facebook" in rr.json()["detail"]
+    assert c.post("/api/check/social", json={"link": "notfacebook.com.vn/x", "page_name": "a"}).status_code == 200
+    assert c.post("/api/check/social", json={}).status_code == 400
+    r = c.post("/api/check/social", json={"link": "t.me/hotro_khachhang_nganhang24h", "page_name": "Hỗ trợ khách hàng ngân hàng 24h"}).json()
+    assert r["risk"]["rows"][1]["s"] == 3  # tự xưng hỗ trợ ngân hàng → mạo danh
+    r = c.post("/api/check/social", json={"link": "https://www.tiktok.com/@nguyen.van.an.1999"}).json()
     assert r["risk"]["score"] == 0 and r["verification"]["overall"]["status"] != "verified"
     r = c.post("/api/check/email", json={"sender": "Vietcombank <thongbao.vcb@gmail.com>", "subject": "Tài khoản bị khóa",
                                          "body": "Xác thực ngay tại http://vcb-xacthuc.xyz/login"}).json()
@@ -170,7 +176,7 @@ def test_social_login_wall_not_scam(monkeypatch):
     html2 = ('<html><head><meta property="og:description" content="Hỗ trợ lấy lại tiền bị lừa, nộp phí hồ sơ 2 triệu trước, cam kết thu hồi 100%">'
              '</head><body>Đăng nhập Quên mật khẩu?</body></html>')
     monkeypatch.setattr(webcheck, "fetch", lambda url, *a, **k: {"ok": True, "html": html2, "final_url": url})
-    r2 = lookup.check_social("https://www.facebook.com/laylaitienbilua")
+    r2 = lookup.check_social("https://www.tiktok.com/@laylaitienbilua")
     assert r2["risk"]["score"] >= 25
 
 

@@ -81,7 +81,7 @@ def test_social_topic_profile_and_honest_read_status():
                      "Cam kết hoàn vốn. Hôm qua anh Hùng lãi 30 triệu.", fetch=False)
     assert r["level_code"] in ("medium", "high") and r["topic_profile"]["money_ratio"] >= 0.4
     assert r["verification"]["ownership"]["status"] == "unknown" and r["transparency_guide"]
-    assert "Không đọc được" in r["info"]["Đọc trang công khai"]
+    assert r["info"]["Đọc trang công khai"].startswith(("Không đọc được", "Không vào trang"))
 
 
 def test_image_two_verdicts_checklists_heatmap():

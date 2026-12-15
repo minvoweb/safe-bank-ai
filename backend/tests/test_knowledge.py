@@ -69,10 +69,10 @@ def test_stt_style_calls_are_high(text):
 
 
 def test_fanpage_with_content():
-    r = c.post("/api/check/social", json={"link": "facebook.com/hotrothuhoitien.vn", "page_name": "Hỗ trợ thu hồi tiền bị lừa",
+    r = c.post("/api/check/social", json={"page_name": "Hỗ trợ thu hồi tiền bị lừa",
                                           "content": "Cam kết lấy lại 100% tiền, chị đóng phí hồ sơ 2 triệu và gửi mã OTP để bên em xác minh"}).json()
     assert r["level_code"] == "high" and r["breakdown"] and r["limits"] and r["knowledge"]
-    plain = c.post("/api/check/social", json={"link": "facebook.com/tiem.banh.nho.cua.lan"}).json()
+    plain = c.post("/api/check/social", json={"page_name": "Tiệm bánh nhỏ của Lan"}).json()
     assert plain["level_code"] == "low"
 
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 
 # Máy chủ miễn phí chỉ có một phần nhỏ CPU: thư viện tính toán (OpenBLAS/OpenMP) tự mở nhiều luồng
@@ -319,7 +320,7 @@ class AccountIn(BaseModel):
 
 
 class SocialIn(BaseModel):
-    link: str = Field(..., min_length=3, max_length=300)
+    link: str = Field("", max_length=300)
     page_name: str = Field("", max_length=150)
     content: str = Field("", max_length=6000)
     beneficiary: str = Field("", max_length=150)
@@ -379,10 +380,25 @@ def check_qr(file: UploadFile | None = File(None), text: str = Form(""), expecte
     return with_kb(r, "qr", "mã QR thanh toán")
 
 
+FB_LINK_RE = re.compile(r"(^|[/.@])(facebook\.com|fb\.com|fb\.me|fb\.watch|m\.me|messenger\.com)(?=$|[/:?#])", re.I)
+FB_LINK_MSG = ("Không nhận link Facebook (Facebook chặn đọc trang khi chưa đăng nhập nên link không giúp kiểm tra). "
+               "Hãy tải ảnh chụp trang, dán nội dung bài đăng hoặc bấm chọn thông tin về trang.")
+
+
+def _no_fb_link(link: str) -> str:
+    link = (link or "").strip()
+    if link and FB_LINK_RE.search(re.sub(r"^https?://", "", link.lower()).split()[0]):
+        raise HTTPException(400, FB_LINK_MSG)
+    return link
+
+
 @app.post("/api/check/social")
 def check_social(body: SocialIn):
+    body.link = _no_fb_link(body.link)
+    if not body.link and not body.content.strip() and not body.page_info and not body.page_name.strip():
+        raise HTTPException(400, "Hãy nhập link web, dán nội dung, tải ảnh chụp trang hoặc bấm chọn thông tin về trang.")
     info = {k: v for k, v in (body.page_info or {}).items() if k in social_trust.FIELDS and isinstance(v, (str, int, float, bool))}
-    r = lookup.check_social(body.link, body.page_name, body.content, body.beneficiary, official_site=body.official_site, page_info=info)
+    r = lookup.check_social(body.link or "trang-khong-co-link", body.page_name, body.content, body.beneficiary, official_site=body.official_site, page_info=info)
     db.log_scan("social_check", r["level_code"], r["score"], body.link[:40])
     return with_kb(r, "social", body.page_name + " " + body.content + " " + body.link)
 
@@ -392,6 +408,7 @@ async def check_social_image(file: UploadFile = File(...), link: str = Form(""),
                              content: str = Form(""), beneficiary: str = Form(""), official_site: str = Form(""),
                              page_info: str = Form("")):
     """Ảnh chụp màn hình trang mạng xã hội → đọc chữ → phân tích như nội dung trang."""
+    link = _no_fb_link(link)
     raw = await file.read()
     if len(raw) > 10 * 1024 * 1024:
         raise HTTPException(413, "Ảnh tối đa 10MB")
@@ -405,7 +422,7 @@ async def check_social_image(file: UploadFile = File(...), link: str = Form(""),
     except ValueError:
         info = {}
     vis = social_trust.vision_facts(raw, file.content_type or "image/png")
-    r = lookup.check_social(link or "facebook.com/khong-ro", page_name, content[:6000], beneficiary, fetch=bool(link), image_text=text[:6000],
+    r = lookup.check_social(link or "trang-khong-co-link", page_name, content[:6000], beneficiary, fetch=bool(link), image_text=text[:6000],
                            official_site=official_site[:200], page_info=info, vision_profile=vis)
     r["image_text"] = text[:3000]
     r["image_reader"] = reader

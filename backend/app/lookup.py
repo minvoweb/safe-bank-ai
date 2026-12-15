@@ -694,7 +694,14 @@ def check_social(link: str, page_name: str = "", content: str = "", beneficiary:
                  official_site: str = "", page_info: dict | None = None, vision_profile: dict | None = None):
     """Kiểm tra Fanpage / tài khoản mạng xã hội theo "Hồ sơ nhận diện Fanpage có dấu hiệu lừa đảo".
     Nguồn nội dung: (1) phần công khai đọc được của trang, (2) nội dung người dùng dán, (3) chữ đọc từ ảnh chụp trang."""
-    pub = fetch_social_public(reports.normalize("social", link)) if fetch and link.strip() else {"ok": False, "reason": "không yêu cầu đọc trang"}
+    _host0 = reports.normalize("social", link).split("/")[0] if link.strip() else ""
+    if re.search(r"(^|\.)(facebook\.com|fb\.com|fb\.me|m\.me)$", _host0):
+        # Facebook luôn chặn đọc khi chưa đăng nhập → không vào trang nữa; chỉ dùng ảnh chụp, nội dung dán và thông tin bấm chọn
+        pub = {"ok": False, "reason": "không vào đọc trang Facebook (Facebook chặn khi chưa đăng nhập); dùng ảnh chụp, nội dung dán và thông tin bạn chọn", "skipped": True}
+    elif fetch and link.strip():
+        pub = fetch_social_public(reports.normalize("social", link))
+    else:
+        pub = {"ok": False, "reason": "không yêu cầu đọc trang"}
     sources = []
     if pub.get("ok"):
         sources.append("nội dung công khai của trang")
@@ -870,17 +877,17 @@ def check_social(link: str, page_name: str = "", content: str = "", beneficiary:
     if official_host:
         observed["Website chính thức để đối chiếu"] = official_host
     observed["Nội dung đã phân tích"] = (f"{len(content.split())} từ, nguồn: " + ", ".join(sources)) if content.strip() else "Không có (chỉ phân tích đường dẫn)"
-    observed["Đọc trang công khai"] = "Đọc được" if pub.get("ok") else f"Không đọc được – {pub.get('reason')}"
+    observed["Đọc trang công khai"] = "Đọc được" if pub.get("ok") else ("Không vào trang – " if pub.get("skipped") else "Không đọc được – ") + str(pub.get("reason"))
     if pub.get("meta", {}).get("og:title"):
         observed["Tên trang (thẻ công khai)"] = pub["meta"]["og:title"]
     safe.append("Trang mới tạo, ít bài hay ít tương tác chỉ làm GIẢM điểm tin cậy, không tự nó chứng minh trang lừa đảo.")
     limits = ["Facebook, TikTok, Zalo không có API công khai cho người ngoài để xác minh chủ sở hữu Trang; hệ thống không đoán phần không đọc được.",
-              "Facebook thường chặn đọc khi chưa đăng nhập; khi đó chỉ phân tích đường dẫn, nội dung bạn dán và ảnh chụp trang."]
+              "Với Facebook, hệ thống không vào đọc trang (Facebook chặn khi chưa đăng nhập): chỉ phân tích đường dẫn, tên trang, nội dung bạn dán, ảnh chụp trang và thông tin bạn bấm chọn."]
     if not content.strip():
         limits.append("Chưa có nội dung bài đăng / tin nhắn: hãy dán thêm hoặc tải ảnh chụp trang để đánh giá đầy đủ hơn.")
     if platform:
         valid = ("verified" if pub.get("ok") else "unverified",
-                 f"Đường dẫn thuộc {platform}" + (" và trang đọc được công khai." if pub.get("ok") else " (chưa đọc được trang để xác nhận còn tồn tại)."))
+                 f"Đường dẫn thuộc {platform}" + (" và trang đọc được công khai." if pub.get("ok") else " (không vào trang để xác nhận còn tồn tại)." if pub.get("skipped") else " (chưa đọc được trang để xác nhận còn tồn tại)."))
     elif "." in host:
         valid = ("suspicious", f"Đường dẫn không thuộc mạng xã hội chính thức ({host}).")
     else:

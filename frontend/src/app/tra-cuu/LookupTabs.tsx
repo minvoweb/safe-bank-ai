@@ -107,6 +107,7 @@ export default function LookupTabs() {
       return;
     }
     if (tab === "social") {
+      if (isFbLink(social)) { setErr("Không nhận link Facebook. Hãy xóa link và tải ảnh chụp trang, dán nội dung hoặc bấm chọn thông tin về trang."); return; }
       if (shot) {
         const fd = new FormData();
         fd.append("file", shot, shot.name);
@@ -255,9 +256,12 @@ export default function LookupTabs() {
 
           {tab === "social" && (
             <>
-              <label className="block text-sm font-semibold text-slate-700">Link trang / tài khoản mạng xã hội
-                <input className={`${input} mt-1`} value={social} onChange={(e) => setSocial(e.target.value)} placeholder="VD: facebook.com/... , t.me/... , zalo.me/..." required={!shot} />
+              <label className="block text-sm font-semibold text-slate-700">Link trang web của trang / tài khoản (tùy chọn)
+                <input className={`${input} mt-1`} value={social} onChange={(e) => setSocial(e.target.value)} placeholder="VD: trang web, t.me/... , zalo.me/... (không nhận link Facebook)" />
               </label>
+              {isFbLink(social) && (
+                <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-800">Không nhận link Facebook (Facebook chặn đọc trang nên link không giúp kiểm tra). Hãy xóa link và <b>tải ảnh chụp trang</b>, dán nội dung bài đăng hoặc bấm chọn thông tin về trang bên dưới.</p>
+              )}
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-sm font-semibold text-slate-700">Tên trang (tùy chọn)
                   <input className={`${input} mt-1`} value={page.page_name} onChange={(e) => setPage({ ...page, page_name: e.target.value })} placeholder="Tên hiển thị của Fanpage" />
@@ -271,14 +275,14 @@ export default function LookupTabs() {
               </label>
               <label className="block text-sm font-semibold text-slate-700">Nội dung bài đăng / tin nhắn của trang (tùy chọn, nên có)
                 <textarea className={`${input} mt-1 h-24`} value={page.content} onChange={(e) => setPage({ ...page, content: e.target.value })}
-                  placeholder="Dán vài bài đăng / tin nhắn của trang. Hệ thống cũng thử đọc phần công khai của trang, nhưng Facebook thường chặn." />
+                  placeholder="Dán vài bài đăng / tin nhắn của trang. Với Facebook, hệ thống không tự vào trang (Facebook chặn), nên nội dung bạn dán rất quan trọng." />
               </label>
               <ImageDrop label={shot ? `Ảnh trang: ${shot.name}` : "Hoặc tải / dán (Ctrl+V) / kéo thả ảnh chụp trang, bài đăng"}
-                hint="Facebook thường chặn đọc khi chưa đăng nhập: ảnh chụp giúp AI đọc được nội dung. Dán ảnh là tự kiểm tra luôn."
+                hint="Cách tốt nhất với Facebook: chụp trang (phần Giới thiệu / Tính minh bạch và vài bài đăng). AI đọc ảnh và tự kiểm tra luôn."
                 onFile={(f) => {
                   setShot(f);
                   const fd = new FormData();
-                  fd.append("file", f, f.name); fd.append("link", social);
+                  fd.append("file", f, f.name); fd.append("link", isFbLink(social) ? "" : social);
                   Object.entries(page).forEach(([k, v]) => fd.append(k, v));
                   fd.append("official_site", officialSite);
                   fd.append("page_info", JSON.stringify(infoPayload(info)));
@@ -287,12 +291,12 @@ export default function LookupTabs() {
               <PageInfoForm info={info} setInfo={setInfo} />
               {shot && <button type="button" className="text-xs text-red-600" onClick={() => setShot(null)}>Bỏ ảnh</button>}
               <div className="flex flex-wrap gap-2">
-                <button type="button" className="chip" onClick={() => { setSocial("facebook.com/dautu.thongminh.vn"); setPage({ page_name: "Đầu tư thông minh", content: "Tham gia nhóm kín của chuyên gia, lãi 5% mỗi ngày. Nạp tối thiểu 2 triệu. Rút tiền trong 5 phút. Cam kết hoàn vốn 100%. Hôm qua anh Hùng lãi 30 triệu. Inbox để được hướng dẫn qua Telegram.", beneficiary: "" }); }}>Trang “đầu tư” nói toàn chuyện tiền</button>
-                <button type="button" className="chip" onClick={() => { setSocial("facebook.com/hotro.khachhang.nganhang24h"); setPage({ page_name: "", content: "", beneficiary: "" }); }}>Fanpage “hỗ trợ ngân hàng”</button>
-                <button type="button" className="chip" onClick={() => { setSocial("facebook.com/hotrothuhoitien.vn"); setPage({ page_name: "Hỗ trợ thu hồi tiền bị lừa", content: "Cam kết lấy lại 100% tiền bị lừa. Chị đóng phí hồ sơ 2 triệu và gửi mã OTP để bên em xác minh tài khoản.", beneficiary: "" }); }}>Trang “lấy lại tiền bị lừa”</button>
-                <button type="button" className="chip" onClick={() => { setSocial("facebook.com/shopgiaydep.sale"); setPage({ page_name: "Shop Giày Dép Sale", content: "Xả kho giảm 70% chỉ hôm nay, chuyển khoản trước giữ hàng gấp kẻo hết.", beneficiary: "NGUYEN VAN B" }); }}>Shop giá rẻ đòi cọc</button>
-                <button type="button" className="chip" onClick={() => { setSocial("https://www.facebook.com/nguyen.van.an.1999"); setPage({ page_name: "", content: "", beneficiary: "" }); setInfo({}); }}>Trang cá nhân</button>
-                <button type="button" className="chip" onClick={() => { setSocial("facebook.com/vaynhanh.giaingan24h"); setPage({ page_name: "Vay Nhanh Giải Ngân 24h", content: "", beneficiary: "" }); setInfo({ age_months: "<3", posts: "<10", money_ratio: "high", loan_focus: "yes", avatar_face: "no", interaction: "none", name_changes: "2+", ads_only: "yes", comments_off: "yes" }); }}>Trang “cho vay” giống trang clone</button>
+                <button type="button" className="chip" onClick={() => { setSocial(""); setPage({ page_name: "Đầu tư thông minh", content: "Tham gia nhóm kín của chuyên gia, lãi 5% mỗi ngày. Nạp tối thiểu 2 triệu. Rút tiền trong 5 phút. Cam kết hoàn vốn 100%. Hôm qua anh Hùng lãi 30 triệu. Inbox để được hướng dẫn qua Telegram.", beneficiary: "" }); }}>Trang “đầu tư” nói toàn chuyện tiền</button>
+                <button type="button" className="chip" onClick={() => { setSocial(""); setPage({ page_name: "Hỗ trợ khách hàng ngân hàng 24h", content: "", beneficiary: "" }); setInfo({}); }}>Fanpage “hỗ trợ ngân hàng”</button>
+                <button type="button" className="chip" onClick={() => { setSocial(""); setPage({ page_name: "Hỗ trợ thu hồi tiền bị lừa", content: "Cam kết lấy lại 100% tiền bị lừa. Chị đóng phí hồ sơ 2 triệu và gửi mã OTP để bên em xác minh tài khoản.", beneficiary: "" }); }}>Trang “lấy lại tiền bị lừa”</button>
+                <button type="button" className="chip" onClick={() => { setSocial(""); setPage({ page_name: "Shop Giày Dép Sale", content: "Xả kho giảm 70% chỉ hôm nay, chuyển khoản trước giữ hàng gấp kẻo hết.", beneficiary: "NGUYEN VAN B" }); }}>Shop giá rẻ đòi cọc</button>
+                <button type="button" className="chip" onClick={() => { setSocial(""); setPage({ page_name: "Nguyễn Văn An", content: "", beneficiary: "" }); setInfo({ age_months: ">3y", posts: ">30", money_ratio: "none", avatar_face: "yes", interaction: "high", name_changes: "0" }); }}>Trang cá nhân lâu năm</button>
+                <button type="button" className="chip" onClick={() => { setSocial(""); setPage({ page_name: "Vay Nhanh Giải Ngân 24h", content: "", beneficiary: "" }); setInfo({ age_months: "<3", posts: "<10", money_ratio: "high", loan_focus: "yes", avatar_face: "no", interaction: "none", name_changes: "2+", ads_only: "yes", comments_off: "yes" }); }}>Trang “cho vay” giống trang clone</button>
               </div>
             </>
           )}
@@ -365,6 +369,10 @@ export default function LookupTabs() {
       </div>
     </>
   );
+}
+
+function isFbLink(v: string) {
+  return /(^|[/.@])(facebook\.com|fb\.com|fb\.me|fb\.watch|m\.me|messenger\.com)($|[/:?#])/i.test(v.trim().replace(/^https?:\/\//i, "").split(/\s/)[0] || "");
 }
 
 // ---- Điểm tin cậy hồ sơ trang ----
