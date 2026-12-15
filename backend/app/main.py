@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import time
 from contextlib import asynccontextmanager
 
 import tempfile
@@ -12,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from . import chat as chatbot
-from . import db, image_check, knowledge, lookup, reports, risk_engine, speech, statement
+from . import db, image_check, intent, knowledge, lookup, reports, reputation, risk_engine, speech, statement
 from .analyzers import analyze_call, analyze_message, analyze_transaction, models
 from .train import MODEL_DIR
 
@@ -22,14 +24,45 @@ async def lifespan(_app):
     if not speech.GROQ_API_KEY:
         speech.preload_in_background()  # nạp sẵn mô hình giọng nói để lần đầu không phải chờ
     image_check.preload_in_background()  # nạp sẵn mô hình phát hiện ảnh AI (nếu đã cài)
+    reputation.prefetch()  # tải danh sách phishing ở nền
+    threading.Thread(target=_warm, daemon=True).start()  # làm nóng Knowledge Base + bộ phân tích
     yield
+
+
+def _warm():
+    """Chạy thử một lần ở nền để yêu cầu đầu tiên của người dùng không phải chịu thời gian khởi tạo."""
+    t = time.perf_counter()
+    try:
+        knowledge.search("otp ngân hàng", "message")
+        analyze_message("Tài khoản bị khóa, vui lòng xác thực OTP")
+        intent.rule_intent("chuyển tiền gấp")
+    except Exception as e:  # noqa: BLE001
+        print("Làm nóng lỗi:", e)
+    WARM["ms"] = round((time.perf_counter() - t) * 1000)
+    WARM["ready"] = True
+
+
+WARM = {"ready": False, "ms": None, "started": time.time()}
 
 
 app = FastAPI(title="SAFE BANK AI API", version="1.0.0", lifespan=lifespan,
               description="API phân tích rủi ro lừa đảo – bản demo cuộc thi (dữ liệu giả lập).")
 
 origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
-app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"], allow_headers=["*"],
+                   expose_headers=["X-Process-Time-Ms"])
+
+
+@app.middleware("http")
+async def timing(request, call_next):
+    """Đo thời gian xử lý mỗi yêu cầu (header X-Process-Time-Ms) và ghi log yêu cầu chậm."""
+    t = time.perf_counter()
+    resp = await call_next(request)
+    ms = round((time.perf_counter() - t) * 1000)
+    resp.headers["X-Process-Time-Ms"] = str(ms)
+    if ms > 3000:
+        print(f"Chậm: {request.method} {request.url.path} {ms} ms")
+    return resp
 
 
 class MessageIn(BaseModel):
@@ -65,7 +98,8 @@ def health():
     return {"status": "ok", "storage": "supabase" if db.enabled() else "memory",
             "speech": speech.available(), "speech_engine": speech.engine_name(),
             "image_model": image_check.AI_MODEL_NAME if image_check.model_installed() else None,
-            "statement_image_reader": "groq" if statement.GROQ_API_KEY else "local-ocr"}
+            "statement_image_reader": "groq" if statement.GROQ_API_KEY else "local-ocr",
+            "warm": WARM["ready"], "warm_ms": WARM["ms"], "uptime_s": round(time.time() - WARM["started"])}
 
 
 def with_kb(r: dict, domain, query: str = "") -> dict:

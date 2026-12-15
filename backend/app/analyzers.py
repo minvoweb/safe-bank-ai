@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import time
 
 import joblib
 import numpy as np
@@ -11,7 +12,7 @@ import pandas as pd
 
 from .features import (SAFE_RULES, TEXT_RULES, explain_url, extract_urls, match_text_rules, normalize_text,
                        url_features)
-from . import intent, reputation
+from . import intent, net, reputation
 from .risk_engine import Risk, apply, level_of_points
 from .train import MODEL_DIR, TX_FEATURES, main as train_main, tx_frame
 
@@ -154,7 +155,7 @@ def _s_from(x: float) -> int:
 
 
 def _text_engine(kind: str, text: str, floor: float, scenarios: list[str], ml_prob: float, it: dict | None, has_safe: bool,
-                 url_results: list[dict] | None = None, urls: list[str] | None = None) -> Risk:
+                 url_results: list[dict] | None = None, urls: list[str] | None = None, reps: dict | None = None) -> Risk:
     """AI Detection (luật + kịch bản + ý đồ + ML) → tiêu chí → Risk Engine cho tin nhắn / cuộc gọi."""
     rk = Risk(kind)
     src = "Bộ luật nhận diện + thư viện kịch bản"
@@ -198,7 +199,7 @@ def _text_engine(kind: str, text: str, floor: float, scenarios: list[str], ml_pr
                     rk.hit("malicious_link", 3 if p >= 0.75 else 2 if p >= 0.5 else 1, (u["reasons"] or ["Mô hình URL đánh giá đáng ngờ"])[0], u["url"],
                            source="Phân tích URL (cấu trúc, tên miền, mô hình URL)", tier="technical" if u["reasons"] else "ai", signal=False)
             for u in (urls or [])[:3]:
-                for r in reputation.check(u):
+                for r in (reps or {}).get(u, []):
                     if r.get("listed"):
                         rk.hit("malicious_link", 4, f"Link bị {r['source']} cảnh báo: {r['result']}.", u, source=r["source"], tier="expert",
                                updated_at=r.get("updated_at"))
@@ -216,6 +217,10 @@ def _text_engine(kind: str, text: str, floor: float, scenarios: list[str], ml_pr
 MSG_LIMITS = ["AI phân tích dấu hiệu trong nội dung, KHÔNG kết luận người gửi là kẻ lừa đảo.",
               "Trọng số cho tin nhắn / cuộc gọi là đề xuất của nhóm (đặc tả gốc chỉ có 6 đối tượng) – cần chuyên gia hiệu chỉnh.",
               "Mô hình học máy được huấn luyện trên dữ liệu giả lập, chỉ là một nguồn phụ (độ tin cậy thấp)."]
+
+
+# Chờ mô hình ngôn ngữ (Groq) tối đa bấy nhiêu giây; quá hạn thì dùng phân tích ý đồ bằng luật (không chặn người dùng)
+LLM_BUDGET = float(os.getenv("LLM_BUDGET_SECONDS", "8"))
 
 
 def _load(name):
@@ -313,6 +318,13 @@ def analyze_message(text: str, url: str | None = None, use_llm: bool = False):
     if url:
         urls.insert(0, url.strip())
     urls = list(dict.fromkeys(urls))
+    from .lookup import domain_signals  # tránh import vòng
+    # Tra cứu chậm (Groq, RDAP, danh tiếng URL) chạy song song ngay từ đầu, trong lúc chấm bằng luật / ML
+    t_start = time.perf_counter()
+    fut_it = net.submit(intent.analyze, text, "message", use_llm) if text else None
+    hosts = {u: (u.split("//")[-1].split("/")[0].split("@")[-1].split(":")[0]).lower() for u in urls[:5]}
+    net_res = net.parallel({**{("ds", u): (lambda h=h: domain_signals(h)) for u, h in hosts.items()},
+                            **{("rep", u): (lambda u=u: reputation.check(u)) for u in urls[:3]}}, budget=6) if urls else {}
 
     signals, safe_signals = [], []
     ml_prob, rule_s = 0.0, 0.0
@@ -337,9 +349,7 @@ def analyze_message(text: str, url: str | None = None, use_llm: bool = False):
         reasons, safe = explain_url(u)
         if safe and not reasons:
             p = min(p, 0.1)
-        from .lookup import domain_signals  # tránh import vòng
-        host = (u.split("//")[-1].split("/")[0].split("@")[-1].split(":")[0]).lower()
-        ds, dsig, dsafe = domain_signals(host)
+        ds, dsig, dsafe = net_res.get(("ds", u)) or (0.0, [], [])
         if ds > p:
             p = ds
         reasons = reasons + [x["message"] for x in dsig]
@@ -358,9 +368,10 @@ def analyze_message(text: str, url: str | None = None, use_llm: bool = False):
         score = max(score, floor)
     else:
         score = url_max
-    it = intent.analyze(text, "message", use_llm) if text else None
+    it = (net.result(fut_it, max(0.1, LLM_BUDGET - (time.perf_counter() - t_start))) or intent.rule_intent(text)) if text else None
     legacy = float(max(0.0, min(1.0, _merge_intent(score, it))))
-    rk = _text_engine("message", text, floor, scenarios, ml_prob, it, bool(text and safe_signals), url_results, urls)
+    reps = {u: net_res.get(("rep", u)) or [] for u in urls[:3]}
+    rk = _text_engine("message", text, floor, scenarios, ml_prob, it, bool(text and safe_signals), url_results, urls, reps)
     res = {
         "module": "scam_checker", "intent": it, "legacy_score": round(legacy, 3),
         "ml_probability": round(ml_prob, 3), "rule_score": round(rule_s, 3),
@@ -392,7 +403,7 @@ def analyze_call(transcript: str, caller: str | None = None, use_llm: bool = Fal
     if safe and floor < 0.6:
         floor = max(0.0, floor - 0.1)
     score = float(max(0.0, min(1.0, max(0.55 * ml_prob + 0.45 * rule_s, floor))))
-    it = intent.analyze(t, "call", use_llm) if t else None
+    it = (net.result(net.submit(intent.analyze, t, "call", use_llm), LLM_BUDGET) or intent.rule_intent(t)) if t else None
     legacy = float(min(1.0, _merge_intent(score, it)))
     rk = _text_engine("call", t, floor, scenarios, ml_prob, it, bool(safe))
     if mobile_claim:

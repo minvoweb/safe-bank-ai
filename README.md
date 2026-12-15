@@ -299,6 +299,19 @@ Mỗi kết quả trả đủ 5 thông tin: kết quả xác minh, dấu hiệu,
 
 **Bộ kiểm thử thực tế** sau khi chuyển sang Risk Engine: 75/76 câu đúng, bắt đủ 49/49 câu lừa đảo, 1 tin bình thường bị “Rủi ro trung bình”. Bộ này nhỏ và do nhóm tự viết nên kết quả còn lạc quan.
 
+## 2r. Tốc độ: máy chủ ngủ, tra cứu ngoài, đo thời gian
+
+- **Máy chủ Render miễn phí tự ngủ** sau 15 phút không dùng; mở lại mất 30–60 giây. Có 2 cách xử lý:
+  - Workflow `.github/workflows/keep-awake.yml` gọi `/api/health` mỗi 10 phút để máy chủ không ngủ. Địa chỉ mặc định là `https://safe-bank-ai-api.onrender.com`; đổi trong Settings → Secrets and variables → Actions → Variables → `BACKEND_URL`. Một máy chủ chạy suốt tháng dùng khoảng 744 trong 750 giờ miễn phí/tháng của Render. GitHub tự tắt lịch chạy nếu repo không có commit mới trong 60 ngày.
+  - Web gọi `/api/health` ngay khi mở trang. Nếu máy chủ đang ngủ, góc màn hình hiện “Đang đánh thức máy chủ AI…” kèm thanh tiến trình.
+- **Tra cứu ngoài chạy song song, có giới hạn thời gian** (`backend/app/net.py`). Các nguồn là RDAP, crt.sh, SSL, tải trang, DNS, Google Safe Browsing và Groq.
+  - Nguồn nào quá hạn thì ghi “không tra được”, không chờ cộng dồn.
+  - Thời gian chờ Groq tối đa 8 giây (`LLM_BUDGET_SECONDS`). Quá hạn thì dùng phân tích ý đồ bằng luật.
+  - Danh sách OpenPhish tải ở nền.
+  - Kết quả được lưu đệm: kết quả tốt giữ lâu, lỗi mạng chỉ giữ 2 phút.
+- **Làm nóng**: khi khởi động, máy chủ chạy thử Knowledge Base và bộ phân tích ở nền. `/api/health` có `warm`, `warm_ms`, `uptime_s`.
+- **Đo thời gian**: mọi phản hồi có header `X-Process-Time-Ms`; yêu cầu trên 3 giây được ghi vào log Render.
+
 ## 2j. Nhận diện Fanpage lừa đảo (Tra cứu → Mạng xã hội)
 Nhập link, có thể thêm tên trang, nội dung bài/tin nhắn, tên người nhận tiền. Chấm 6 nhóm: G1 Danh tính (25đ), G2 Nội dung bài (20), G3 Giao dịch/thanh toán (20), G4 Tương tác (15), G5 Hành vi trang (15), G6 Báo cáo cộng đồng (5). Từ đợt 7, điểm cuối cùng của trang do Risk Engine tính theo bảng E (mục 2q); các nhóm G1–G6 vẫn hiển thị để giải thích. Kết quả tách **dữ liệu quan sát được** và **suy luận**, kèm giới hạn (không xem được lịch sử đổi tên, số người theo dõi thật…). Trang mới lập hay ít tương tác không tự nó là bằng chứng lừa đảo.
 

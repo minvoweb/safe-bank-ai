@@ -1,0 +1,27 @@
+# Giữ máy chủ Render (gói miễn phí) không ngủ: gói free tự tắt sau 15 phút không có ai gọi,
+# lần mở lại mất 30–60 giây. Workflow này gọi /api/health mỗi 10 phút.
+# Đổi địa chỉ: Settings → Secrets and variables → Actions → Variables → BACKEND_URL.
+# Lưu ý: GitHub có thể chạy trễ vài phút; repo không có commit mới trong 60 ngày thì GitHub tự tắt lịch chạy.
+name: Giữ máy chủ thức
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Gọi /api/health
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL || 'https://safe-bank-ai-api.onrender.com' }}
+        run: |
+          for i in 1 2 3; do
+            if curl -fsS --max-time 90 -o /dev/null -w "HTTP %{http_code} trong %{time_total}s\n" "$BACKEND_URL/api/health"; then
+              exit 0
+            fi
+            echo "Lần $i chưa được, thử lại sau 20 giây..."; sleep 20
+          done
+          echo "::warning::Không gọi được $BACKEND_URL/api/health"

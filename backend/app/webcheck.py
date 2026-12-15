@@ -12,15 +12,14 @@ import json
 import re
 import socket
 import ssl
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from html import unescape  # noqa: F401 (dùng lại ở lookup)
 
 from .data_gen import LEGIT_DOMAINS
+from . import net
 from .features import match_text_rules, normalize_text
 
 UA = "Mozilla/5.0 (compatible; SafeBankAI-check/1.0)"
@@ -37,12 +36,9 @@ BRANDS = {  # thương hiệu hay bị nhái → tên miền chính thức
 
 
 def _cached(key: str, ttl: int, fn):
-    now = time.time()
-    if key in _cache and now - _cache[key][0] < ttl:
-        return _cache[key][1]
-    v = fn()
-    _cache[key] = (now, v)
-    return v
+    """Kết quả tốt giữ lâu; lỗi mạng chỉ giữ 2 phút để sớm thử lại."""
+    return net.cached(key, ttl, fn, ok=lambda v: not isinstance(v, dict) or v.get("ok") or v.get("invalid")
+                      or "chưa có" in str(v.get("error", "")))
 
 
 def registrable(host: str) -> str:
@@ -76,7 +72,7 @@ def rdap(domain: str) -> dict:
     def go():
         try:
             req = urllib.request.Request(f"https://rdap.org/domain/{domain}", headers={"Accept": "application/rdap+json", "User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=8) as r:
+            with urllib.request.urlopen(req, timeout=4) as r:
                 data = json.loads(r.read())
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)[:120]}
@@ -100,7 +96,7 @@ def first_certificate(domain: str) -> dict:
     def go():
         try:
             req = urllib.request.Request(f"https://crt.sh/?q={urllib.parse.quote(domain)}&output=json", headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=10) as r:
+            with urllib.request.urlopen(req, timeout=5) as r:
                 rows = json.loads(r.read()[:3_000_000] or b"[]")
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)[:120]}
@@ -120,7 +116,7 @@ def tls_info(host: str) -> dict:
     def go():
         ctx = ssl.create_default_context()
         try:
-            with socket.create_connection((host, 443), timeout=6) as sock, ctx.wrap_socket(sock, server_hostname=host) as ss:
+            with socket.create_connection((host, 443), timeout=4) as sock, ctx.wrap_socket(sock, server_hostname=host) as ss:
                 c = ss.getpeercert()
         except ssl.SSLCertVerificationError as e:
             return {"ok": False, "invalid": True, "error": f"Chứng chỉ không hợp lệ: {e.verify_message}"}
@@ -158,7 +154,7 @@ def fetch(url: str) -> dict:
             return {"ok": False, "chain": chain, "error": problem}
         try:
             req = urllib.request.Request(cur, headers={"User-Agent": UA, "Accept": "text/html,*/*", "Accept-Language": "vi,en"})
-            r = opener.open(req, timeout=8)
+            r = opener.open(req, timeout=5)
             body = r.read(MAX_BYTES)
             chain.append({"url": cur, "status": r.status})
             ctype = r.headers.get("Content-Type", "")
@@ -225,15 +221,20 @@ def inspect(url: str) -> dict:
         url = "https://" + url
     host = (urllib.parse.urlsplit(url).hostname or "").lower()
     d = registrable(host) if host else ""
-    with ThreadPoolExecutor(4) as ex:  # chạy song song cho nhanh
-        f_rdap = ex.submit(rdap, d) if d and not d.endswith(".vn") else None
-        f_crt = ex.submit(first_certificate, d) if d else None
-        f_tls = ex.submit(tls_info, host) if host else None
-        f_page = ex.submit(fetch, url)
-        age = f_rdap.result() if f_rdap else {"ok": False, "error": "Tên miền .vn chưa hỗ trợ RDAP công khai"}
-        crt = f_crt.result() if f_crt else {"ok": False}
-        tls = f_tls.result() if f_tls else {"ok": False}
-        page = f_page.result()
+    # chạy song song, tổng thời gian chờ tối đa ~7 giây; nguồn nào chưa trả lời thì ghi "không tra được"
+    tasks = {"page": lambda: fetch(url)}
+    if d and not d.endswith(".vn"):
+        tasks["rdap"] = lambda: rdap(d)
+    if d:
+        tasks["crt"] = lambda: first_certificate(d)
+    if host:
+        tasks["tls"] = lambda: tls_info(host)
+    res = net.parallel(tasks, budget=7)
+    slow = {"ok": False, "error": "quá thời gian chờ"}
+    age = res.get("rdap") or (slow if "rdap" in tasks else {"ok": False, "error": "Tên miền .vn chưa hỗ trợ RDAP công khai"})
+    crt = res.get("crt") or {"ok": False}
+    tls = res.get("tls") or {"ok": False}
+    page = res.get("page") or {"ok": False, "chain": [], "error": "Trang phản hồi quá chậm (quá 7 giây)"}
     final_host = (urllib.parse.urlsplit(page.get("final_url") or url).hostname or host).lower()
     content = analyze_html(page["html"], final_host) if page.get("ok") and "html" in page.get("content_type", "html") else None
     return {"url": url, "host": host, "domain": d, "final_host": final_host, "age": age, "first_cert": crt, "tls": tls,

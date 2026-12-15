@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Be_Vietnam_Pro } from "next/font/google";
 import Nav from "@/components/Nav";
 import SafeAiFab from "@/components/SafeAiFab";
+import ServerWarmup from "@/components/ServerWarmup";
 import "./globals.css";
 
 const font = Be_Vietnam_Pro({
@@ -26,6 +27,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           chính thức của ngân hàng.
         </footer>
         <SafeAiFab />
+        <ServerWarmup />
       </body>
     </html>
   );

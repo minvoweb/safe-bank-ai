@@ -307,7 +307,7 @@ def llm_intent(text: str, kind: str) -> dict | None:
         req = urllib.request.Request(GROQ_CHAT_URL, data=json.dumps(body).encode(), method="POST", headers={
             "Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "safe-bank-ai/1.0"})
         try:
-            with urllib.request.urlopen(req, timeout=25) as r:
+            with urllib.request.urlopen(req, timeout=12) as r:
                 content = json.loads(r.read())["choices"][0]["message"]["content"] or ""
             content = re.sub(r"<think>.*?</think>", "", content, flags=re.S)
             data = json.loads(content[content.find("{"): content.rfind("}") + 1])

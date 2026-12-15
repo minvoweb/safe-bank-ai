@@ -12,10 +12,9 @@ import os
 import re
 import time
 import urllib.request
-from datetime import datetime, timezone
 from difflib import SequenceMatcher
 
-from . import emailauth, intent, reports, reputation, webcheck
+from . import emailauth, intent, net, reports, reputation, webcheck
 from .analyzers import _s_from, analyze_message, content_criteria as _content_criteria, level_of, scenario_floor
 from .data_gen import LEGIT_DOMAINS
 from .risk_engine import Risk, apply, now_iso
@@ -360,18 +359,8 @@ def domain_age_days(domain: str) -> int | None:
     now = time.time()
     if domain in _rdap_cache and now - _rdap_cache[domain][0] < 86400:
         return _rdap_cache[domain][1]
-    age = None
-    try:
-        req = urllib.request.Request(f"https://rdap.org/domain/{domain}", headers={"Accept": "application/rdap+json",
-                                                                                 "User-Agent": "safe-bank-ai/1.0"})
-        with urllib.request.urlopen(req, timeout=4) as r:
-            data = json.loads(r.read())
-        for ev in data.get("events", []):
-            if ev.get("eventAction") == "registration":
-                reg = datetime.fromisoformat(ev["eventDate"].replace("Z", "+00:00"))
-                age = (datetime.now(timezone.utc) - reg).days
-    except Exception:
-        age = None
+    r = webcheck.rdap(domain)  # dùng chung bộ đệm với trang Website (timeout ngắn)
+    age = r.get("age_days") if r.get("ok") else None
     _rdap_cache[domain] = (now, age)
     return age
 
@@ -661,7 +650,7 @@ def fetch_social_public(v: str) -> dict:
     """Đọc phần CÔNG KHAI của trang (thẻ og:title/description, chữ hiển thị). Facebook/TikTok thường chặn khi chưa đăng nhập:
     khi đó ghi rõ là không đọc được, không đoán."""
     url = "https://" + v if not v.startswith("http") else v
-    page = webcheck.fetch(url)
+    page = net.result(net.submit(webcheck.fetch, url), 6) or {"ok": False, "error": "trang phản hồi quá chậm"}
     if not page.get("ok"):
         return {"ok": False, "reason": page.get("error") or "không tải được trang"}
     html = page["html"]
@@ -745,7 +734,9 @@ def check_social(link: str, page_name: str = "", content: str = "", beneficiary:
             scen.append("Shop giá rẻ bất thường yêu cầu chuyển khoản / đặt cọc trước")
             signals.append({"message": "Giá thấp bất thường kèm yêu cầu chuyển khoản/đặt cọc trước – ưu tiên thanh toán có bảo vệ (COD, sàn TMĐT).", "evidence": SHOP_WORDS.search(cn).group(0)})
             groups.setdefault("G2", "giá rẻ + chuyển khoản trước")
-        for u in extract_urls(content)[:3]:
+        links3 = extract_urls(content)[:3]
+        net.parallel({u: (lambda u=u: domain_signals((u.split("//")[-1].split("/")[0].split("@")[-1].split(":")[0]).lower())) for u in links3}, budget=5)
+        for u in links3:
             host_u = (u.split("//")[-1].split("/")[0].split("@")[-1].split(":")[0]).lower()
             ds, dsig, _ = domain_signals(host_u)
             reasons, _safe = explain_url(u)
@@ -888,16 +879,18 @@ def _official_domain(d: str) -> bool:
 def _link_risk(rk: Risk, crit: str, urls: list[str], html_links=None):
     """Kiểm tra link: danh tiếng bên ngoài + tên miền + cấu trúc URL."""
     checked_any = False
+    hosts = {u: (u.split("//")[-1].split("/")[0].split("@")[-1].split(":")[0]).lower() for u in urls[:5]}
+    pre = net.parallel({**{("rep", u): (lambda u=u: reputation.check(u)) for u in hosts},
+                        **{("ds", u): (lambda h=h: domain_signals(h)) for u, h in hosts.items()}}, budget=6)
     for u in urls[:5]:
-        host = (u.split("//")[-1].split("/")[0].split("@")[-1].split(":")[0]).lower()
-        reps = reputation.check(u)
+        reps = pre.get(("rep", u)) or []
         for r in reps:
             if r.get("listed"):
                 rk.hit(crit, 4, f"Link bị {r['source']} cảnh báo: {r['result']}.", u[:100], source=r["source"], tier="expert", updated_at=r.get("updated_at"))
                 rk.emergency("Có đường link nằm trong danh sách phishing/mã độc")
             elif r.get("ok"):
                 checked_any = True
-        ds, dsig, _ = domain_signals(host)
+        ds, dsig, _ = pre.get(("ds", u)) or (0.0, [], [])
         for x in dsig:
             rk.hit(crit, 3 if ds >= 0.6 else 2, x["message"], u[:100], source="RDAP / so khớp tên miền", tier="technical")
         reasons, _s = explain_url(u)
@@ -945,6 +938,15 @@ def check_email(sender: str, subject: str = "", body: str = "", raw: bytes | Non
             rk.hit("sender_inconsistent", 2 if n >= 3 else 1, f"Có {n} phản ánh cộng đồng (chưa xác minh) về địa chỉ này.", "", source=COMMUNITY, tier="community")
         history = [{"time": r.get("created_at"), "category": r.get("category"), "content": (r.get("description") or "")[:300],
                     "evidence": "Người dùng tự báo cáo – chưa được kiểm duyệt"} for r in db_res["community"]["recent"]]
+    # Các tra cứu mạng của thư (DNS, RDAP) chạy song song ngay từ đầu; kết quả được lưu đệm để các bước sau dùng lại
+    warm = {}
+    if domain:
+        warm = {"ds": lambda: domain_signals(domain), "pol": lambda: emailauth.dns_policy(domain), "mx": lambda: emailauth.dns_has_mail(domain)}
+    for u in extract_urls(f"{subject}\n{body}")[:5]:
+        h = (u.split("//")[-1].split("/")[0].split("@")[-1].split(":")[0]).lower()
+        warm[("ds", u)] = lambda h=h: domain_signals(h)
+        warm[("rep", u)] = lambda u=u: reputation.check(u)
+    net.parallel(warm, budget=6)
     text_all = normalize_text(f"{sender} {subject} {body[:600]}")
     claims = ORG_WORDS.search(text_all)
     official = _official_domain(domain)
@@ -1080,7 +1082,8 @@ def check_website(url: str):
         rk.hit("phishing_feed", 2 if n >= 3 else 1, f"Có {n} phản ánh cộng đồng (chưa xác minh) về tên miền này.", "", source=COMMUNITY, tier="community")
         history = [{"time": r.get("created_at"), "category": r.get("category"), "content": (r.get("description") or "")[:300],
                     "evidence": "Người dùng tự báo cáo – chưa được kiểm duyệt"} for r in db_res["community"]["recent"]]
-    reps = reputation.check(full)
+    par = net.parallel({"rep": lambda: reputation.check(full), "web": lambda: webcheck.evaluate(url)}, budget=9)
+    reps = par["rep"] or [{"source": "Danh tiếng URL", "ok": False, "result": "Quá thời gian chờ"}]
     for r in reps:
         if r.get("listed"):
             rk.hit("phishing_feed", 4, f"{r['source']}: {r['result']}.", full[:100], source=r["source"], tier="expert", updated_at=r.get("updated_at"))
@@ -1091,7 +1094,7 @@ def check_website(url: str):
             rk.checked("phishing_feed", "Không có trong danh sách cảnh báo", source=", ".join(ok_srcs), tier="expert")
         else:
             rk.unknown("phishing_feed", "Chưa tra được nguồn danh tiếng bên ngoài (" + "; ".join(f"{r['source']}: {r['result']}" for r in reps) + ").")
-    s, sig, sf, info = webcheck.evaluate(url)
+    s, sig, sf, info = par["web"] or (0.0, [], [], {"Tên miền": host, "Nội dung trang": "Không đọc được: quá thời gian chờ"})
     official = info.pop("_official", False)
     content_read = info.pop("_content_read", False)
     age_ok = info.pop("_age_ok", False)

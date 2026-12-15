@@ -15,6 +15,7 @@ from email import policy
 from email.parser import BytesParser
 from email.utils import getaddresses, parseaddr
 
+from . import net
 from .risk_engine import now_iso
 
 AUTH_RE = re.compile(r"\b(spf|dkim|dmarc|arc)\s*=\s*([a-z]+)", re.I)
@@ -39,7 +40,7 @@ def dns_works() -> bool:
     if not _dns_ok:
         try:
             import dns.resolver
-            dns.resolver.resolve("google.com", "A", lifetime=4)
+            dns.resolver.resolve("google.com", "A", lifetime=2)
             _dns_ok.append(True)
         except Exception:  # noqa: BLE001
             _dns_ok.append(False)
@@ -49,7 +50,7 @@ def dns_works() -> bool:
 def dns_txt(name: str) -> tuple[bool, list[str], str]:
     try:
         import dns.resolver
-        ans = dns.resolver.resolve(name, "TXT", lifetime=4)
+        ans = dns.resolver.resolve(name, "TXT", lifetime=2)
         return True, [b"".join(r.strings).decode("utf-8", "ignore") for r in ans], ""
     except Exception as e:  # noqa: BLE001
         kind = type(e).__name__
@@ -59,13 +60,17 @@ def dns_txt(name: str) -> tuple[bool, list[str], str]:
 
 
 def dns_has_mail(domain: str) -> tuple[bool | None, str]:
+    return net.cached("mx:" + domain, 3600, lambda: _dns_has_mail(domain), ok=lambda r: r[0] is not None)
+
+
+def _dns_has_mail(domain: str) -> tuple[bool | None, str]:
     try:
         import dns.resolver
         try:
-            dns.resolver.resolve(domain, "MX", lifetime=4)
+            dns.resolver.resolve(domain, "MX", lifetime=2)
             return True, "có bản ghi MX"
         except (dns.resolver.NoAnswer,):
-            dns.resolver.resolve(domain, "A", lifetime=4)
+            dns.resolver.resolve(domain, "A", lifetime=2)
             return True, "không có MX nhưng có bản ghi A"
     except Exception as e:  # noqa: BLE001
         if type(e).__name__ == "NXDOMAIN" and dns_works():
@@ -121,19 +126,25 @@ def verify_dkim(raw: bytes) -> tuple[str, str]:
     except ImportError:
         return "unknown", "chưa cài dkimpy"
     try:
-        ok = dkim.verify(raw, timeout=5)
+        ok = dkim.verify(raw, timeout=3)
         return ("pass", "chữ ký DKIM hợp lệ (tự kiểm)") if ok else ("fail", "chữ ký DKIM không khớp hoặc không tra được khóa")
     except Exception as e:  # noqa: BLE001
         return "unknown", f"không kiểm được ({type(e).__name__})"
 
 
 def dns_policy(domain: str) -> dict:
+    return net.cached("pol:" + domain, 3600, lambda: _dns_policy(domain), ok=lambda r: r["spf_ok"] and r["dmarc_ok"])
+
+
+def _dns_policy(domain: str) -> dict:
     out = {"checked_at": now_iso()}
-    ok, txt, err = dns_txt(domain)
+    dns_works()
+    par = net.parallel({"spf": lambda: dns_txt(domain), "dmarc": lambda: dns_txt("_dmarc." + _org(domain))}, budget=3)
+    ok, txt, err = par["spf"] or (False, [], "Timeout")
     spf = [t for t in txt if t.lower().startswith("v=spf1")]
     out["spf"] = spf[0] if spf else ("không tìm thấy bản ghi SPF" if ok else f"không tra được ({err})")
     out["spf_ok"] = ok
-    ok2, txt2, err2 = dns_txt("_dmarc." + _org(domain))
+    ok2, txt2, err2 = par["dmarc"] or (False, [], "Timeout")
     dm = [t for t in txt2 if t.lower().startswith("v=dmarc1")]
     out["dmarc"] = dm[0] if dm else ("không tìm thấy bản ghi DMARC" if ok2 else f"không tra được ({err2})")
     out["dmarc_ok"] = ok2

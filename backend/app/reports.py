@@ -74,7 +74,7 @@ def _sb(path: str, method="GET", body=None):
     req = urllib.request.Request(f"{_db.SUPABASE_URL}/rest/v1/{path}", method=method,
                                  data=json.dumps(body).encode() if body is not None else None,
                                  headers={**_db._headers(), "Prefer": "return=minimal"})
-    with urllib.request.urlopen(req, timeout=6) as r:
+    with urllib.request.urlopen(req, timeout=4) as r:
         raw = r.read()
         return json.loads(raw) if raw else None
 
