@@ -96,6 +96,35 @@ def _with_kb_examples(df: pd.DataFrame, kind: str) -> pd.DataFrame:
     return pd.concat([df, pd.DataFrame(rows)], ignore_index=True)
 
 
+EXT_DIR = os.path.join(DATA_DIR, "external")
+
+
+def _with_external_sms(df: pd.DataFrame) -> pd.DataFrame:
+    """Thêm một phần nhỏ dữ liệu tin nhắn tiếng Việt bên ngoài (xem data/external/NGUON.md): 1.000 SMS thật + 500 VNPhish."""
+    p = os.path.join(EXT_DIR, "sms_vn_sample.jsonl")
+    if not os.path.exists(p):
+        return df
+    ext = pd.read_json(p, lines=True)
+    if "source" not in df.columns:
+        ext = ext.drop(columns=["source"])
+    print(f"  + Thêm {len(ext)} tin nhắn tiếng Việt từ bộ dữ liệu bên ngoài")
+    return pd.concat([df, ext[df.columns]], ignore_index=True)
+
+
+def evaluate_external_sms(pipe) -> dict | None:
+    """Đo mô hình tin nhắn trên tập kiểm tra RIÊNG của 2 bộ dữ liệu bên ngoài (không dùng để huấn luyện)."""
+    p = os.path.join(EXT_DIR, "sms_vn_test.jsonl")
+    if not os.path.exists(p):
+        return None
+    te = pd.read_json(p, lines=True)
+    out = {}
+    for src, g in te.groupby("source"):
+        proba = pipe.predict_proba(g["text"])[:, 1]
+        m = _metrics(g["label"], (proba >= 0.5).astype(int), proba)
+        out[src] = {k: m[k] for k in ("accuracy", "precision", "recall", "f1")} | {"n": int(len(g))}
+    return out
+
+
 def dataset_stats(df: pd.DataFrame) -> dict:
     st = {"total": int(len(df)), "scam": int(df["label"].sum()), "legit": int((df["label"] == 0).sum()),
           "avg_words": round(float(df["text"].str.split().str.len().mean()), 1)}
@@ -119,9 +148,10 @@ def main():
     report = {"trained_at": datetime.now().isoformat(timespec="seconds"), "note": "Dữ liệu giả lập (synthetic) – chỉ phục vụ demo"}
 
     print("1) Mô hình tin nhắn (AI Scam Checker)...")
-    sdf = _with_kb_examples(_maybe_merge(gen_sms_dataset(), "sms_real.csv"), "sms")
+    sdf = _with_external_sms(_with_kb_examples(_maybe_merge(gen_sms_dataset(), "sms_real.csv"), "sms"))
     report["sms"] = train_text(sdf, "sms_model")
     report["sms"]["data"] = dataset_stats(sdf)
+    report["sms_external_test"] = evaluate_external_sms(joblib.load(os.path.join(MODEL_DIR, "sms_model.joblib")))
 
     print("2) Mô hình cuộc gọi (Trust Check)...")
     cdf = _with_kb_examples(_maybe_merge(gen_call_dataset(), "calls_real.csv"), "call")
@@ -130,13 +160,26 @@ def main():
 
     print("3) Mô hình đường link...")
     udf = _maybe_merge(gen_url_dataset(), "urls_real.csv")
+    ext_p = os.path.join(EXT_DIR, "urls_sample.jsonl")
+    if os.path.exists(ext_p):  # một phần nhỏ URL thật có nhãn (xem data/external/NGUON.md)
+        ext = pd.read_json(ext_p, lines=True)
+        print(f"  + Thêm {len(ext)} URL thật có nhãn từ bộ dữ liệu bên ngoài")
+        udf = pd.concat([udf, ext[["url", "label"]]], ignore_index=True)
     X = np.array([url_features(u) for u in udf["url"]])
     Xtr, Xte, ytr, yte = train_test_split(X, udf["label"], test_size=0.2, random_state=0, stratify=udf["label"])
-    rf = RandomForestClassifier(n_estimators=200, max_depth=8, random_state=0).fit(Xtr, ytr)
+    rf = RandomForestClassifier(n_estimators=200, max_depth=10, min_samples_leaf=3, random_state=0).fit(Xtr, ytr)
     proba = rf.predict_proba(Xte)[:, 1]
     report["url"] = _metrics(yte, (proba >= 0.5).astype(int), proba)
     report["url"].update(n_train=len(Xtr), n_test=len(Xte), model="Random Forest trên 12 đặc trưng URL")
     joblib.dump(rf, os.path.join(MODEL_DIR, "url_model.joblib"))
+    te_p = os.path.join(EXT_DIR, "urls_test.jsonl")
+    if os.path.exists(te_p):
+        te = pd.read_json(te_p, lines=True)
+        report["url_external_test"] = {}
+        for src, g in te.groupby("source"):
+            pr = rf.predict_proba(np.array([url_features(u) for u in g["url"]]))[:, 1]
+            m = _metrics(g["label"], (pr >= 0.5).astype(int), pr)
+            report["url_external_test"][src] = {k: m[k] for k in ("accuracy", "precision", "recall", "f1")} | {"n": int(len(g))}
 
     print("4) Mô hình giao dịch (Fraud Detection)...")
     tdf = _maybe_merge(gen_transaction_dataset(), "transactions_real.csv")

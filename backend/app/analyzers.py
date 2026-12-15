@@ -202,8 +202,11 @@ def _text_engine(kind: str, text: str, floor: float, scenarios: list[str], ml_pr
                    "Phân tích ý đồ: giống kịch bản “" + (SHORT_LABEL.get(m0['id'], m0['title']) + "”" if m0 else (it.get("assessment") or it.get("reasoning", ""))[:160]),
                    "; ".join(it.get("evidence", [])[:1]), source=f"Phân tích ý đồ ({it.get('engine', 'luật')})", signal=False)
         if ml_prob >= 0.65:
-            rk.hit("scenario", 2 if ml_prob >= 0.85 else 1, f"Mô hình học máy đánh giá nội dung giống mẫu lừa đảo ({ml_prob*100:.0f}%).", "",
-                   source="Mô hình học máy (TF-IDF + Logistic Regression, huấn luyện trên dữ liệu giả lập)", signal=False)
+            # Mô hình đã học thêm tin nhắn THẬT tiếng Việt (xem data/external/NGUON.md) → tin rất giống tin rác/lừa đảo thật
+            # được nâng tới mức "trung bình" (S3 = 30 điểm), không bao giờ tự đẩy lên "cao".
+            rk.hit("scenario", (3 if ml_prob >= 0.9 and kind == "message" else 2 if ml_prob >= 0.75 else 1),
+                   f"Mô hình học máy đánh giá nội dung giống tin nhắn rác / lừa đảo đã biết ({ml_prob*100:.0f}%).", "",
+                   source="Mô hình học máy (TF-IDF + Logistic Regression; dữ liệu giả lập + SMS thật tiếng Việt)", signal=False)
         lure = {h["code"] for h in match_text_rules(text, TEXT_RULES)} & {"job_scam", "prize", "investment", "loan", "customs_gift", "recovery_scam"}
         if lure and (rk.s_of("scenario") or 0) < 2:
             rk.hit("scenario", 2, "Có lời mời / mồi nhử thường gặp ở bước đầu của kịch bản lừa đảo (việc làm, trúng thưởng, đầu tư, vay) – chưa thấy bước đòi tiền.",
@@ -228,7 +231,9 @@ def _text_engine(kind: str, text: str, floor: float, scenarios: list[str], ml_pr
             for u in url_results:
                 p = u["score"]
                 if p >= 0.3:
-                    rk.hit("malicious_link", 3 if p >= 0.75 else 2 if p >= 0.5 else 1, (u["reasons"] or ["Mô hình URL đánh giá đáng ngờ"])[0], u["url"],
+                    # Chỉ có mô hình URL nghi ngờ (không có dấu hiệu cụ thể nào) → tối đa mức 1: tránh báo nhầm link thật ít gặp
+                    lvl = (3 if p >= 0.75 else 2 if p >= 0.5 else 1) if u["reasons"] else 1
+                    rk.hit("malicious_link", lvl, (u["reasons"] or ["Mô hình URL đánh giá đáng ngờ"])[0], u["url"],
                            source="Phân tích URL (cấu trúc, tên miền, mô hình URL)", tier="technical" if u["reasons"] else "ai", signal=False)
             for u in (urls or [])[:3]:
                 for r in (reps or {}).get(u, []):

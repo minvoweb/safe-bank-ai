@@ -33,7 +33,7 @@ def extract_urls(text: str) -> list[str]:
 # Mỗi luật: (mã, danh sách mẫu không dấu, trọng số, mô tả cho người dùng)
 # ---------------------------------------------------------------------------
 TEXT_RULES = [
-    ("otp", [r"(doc|cung cap|gui|dua|bao|nhan|xin|cho xin|nhap) (lai |giup |cho |ngay |luon |nhanh )*(em |toi |minh |chung toi |ben em )?(cai )?(ma )?(otp|o te pe|\bo t p\b|ma xac (thuc|minh)|ma \d so|ma (gom )?(sau|bon|tam) (chu )?so)",
+    ("otp", [r"\b(doc|cung cap|gui|dua|(?<!thong )bao|nhan|xin|cho xin|nhap) (lai |giup |cho |ngay |luon |nhanh )*(em |toi |minh |chung toi |ben em )?(cai )?(ma )?(otp|o te pe|\bo t p\b|ma xac (thuc|minh)|ma \d so|ma (gom )?(sau|bon|tam) (chu )?so)",
              r"doc (giup|cho|ngay|lai).{0,20}\bma\b", r"(otp|o te pe|ma xac (thuc|minh)|ma (sau|bon|\d) so) (vua )?(gui|ve|nhan).{0,30}(doc|cho em|cho toi|cho minh|bao)",
              r"ma gom \d", r"cho (em|toi|minh) (xin )?(cai )?ma"], 0.35,
      "Yêu cầu cung cấp/đọc mã OTP hoặc mã xác thực – ngân hàng KHÔNG BAO GIỜ yêu cầu điều này."),
@@ -110,8 +110,8 @@ TEXT_RULES = [
      "Giả danh điện lực, nhà mạng, CSGT (phạt nguội), nhà trường, y tế... để đòi tiền hoặc gửi link."),
     ("loan", [r"duoc duyet vay", r"giai ngan", r"mo goi vay", r"vay (von|tien|online) (lai suat|lai|uu dai|nhanh)", r"lai suat 0"], 0.15,
      "Chào mời vay vốn ưu đãi / được duyệt vay – kịch bản đòi phí hồ sơ trước khi giải ngân."),
-    ("pay_to_receive", [r"(nop|dong|chuyen|nap|thanh toan|tra|gui)\b.{0,50}\b(de|thi moi|roi moi|moi|truoc khi) (duoc )?(nhan|rut|giai ngan|kich hoat|mo khoa|lay) ",
-                        r"(nop|dong|chuyen|nap|thanh toan|tra|gui)\b.{0,50}\b(de|thi moi|roi moi|moi|truoc khi) (duoc )?(nhan|rut|giai ngan|kich hoat|mo khoa|lay)$",
+    ("pay_to_receive", [r"(nop|dong|chuyen|nap|thanh toan|tra|(?<!soan )(?<!soan tin )\bgui(?! \[?(number|\d{3,5})\]?))\b.{0,50}\b(de|thi moi|roi moi|moi|truoc khi) (duoc )?(nhan|rut|giai ngan|kich hoat|mo khoa|lay) ",
+                        r"(nop|dong|chuyen|nap|thanh toan|tra)\b.{0,50}\b(de|thi moi|roi moi|moi|truoc khi) (duoc )?(nhan|rut|giai ngan|kich hoat|mo khoa|lay)$",
                         r"(phi|thue|coc)\b.{0,30}\b(de|moi|thi moi) (duoc )?(nhan|rut|giai ngan|lay)",
                         r"(nhan|rut|linh) (thuong|giai|qua|tien|hang|khoan vay|tien goc|hoa hong)\b.{0,40}\b(nop|dong|phi|thue|nap|chuyen truoc|dat coc)",
                         r"(muon|de) (nhan|rut) .{0,30}(phai|can) (nop|dong|chuyen|nap|thanh toan)"], 0.3,
@@ -152,7 +152,7 @@ SAFE_RULES = [
 # "không cần ra quầy, chỉ cần đọc mã OTP" vẫn bị bắt.
 _NEG_SPAN = r"(?:(?!\b(?:chi can|chi viec|nhung|vui long|hay doc|hay gui|hay nhap|hay cung cap|roi doc|sau do|thi)\b)[^.!?\n]){0,60}"
 NEGATION_RE = re.compile(r"\b(khong ((bao gio|he|duoc|can|nen|phai|bao gio can|bao gio duoc|duoc phep) )?|(?<!ung )(?<!su )(?<!tin )dung (bao gio |nen )?"
-                         r"|tuyet doi khong (duoc |nen )?|chang bao gio |khong ai duoc |ko (can |duoc )?)"
+                         r"|tuyet doi khong (duoc |nen )?|chang bao gio |khong ai duoc |ko (can |duoc )?|(se mat tien|bi mat tien|bi lua)[^.!?\n]{0,30}neu (quy khach |ban )?|canh bao:? )"
                          r"(yeu cau|cung cap|hoi|xin|chia se|tiet lo|doc|gui|bam|cai|nhan vao|truy cap|chuyen|nhap|dua)" + _NEG_SPAN +
                          r"|\b(khong|ko|chang) (phai |can |he )?(thu|nop|dong|thanh toan|tra|mat|ton)( them)?( bat ky| bat cu)?( (khoan|dong|chi))? (phi|tien|le phi|thue|dong nao)[^.!?\n]{0,20}")
 
@@ -209,7 +209,7 @@ def url_features(url: str) -> list[float]:
         u.count("-"),
         u.count("."),
         sum(ch.isdigit() for ch in host),
-        int(u.startswith("https://")),
+        int(u.startswith("https://") or "://" not in u),  # tin nhắn thường ghi tên miền không kèm http(s): không coi là "không HTTPS"
         is_ip,
         int(any(host.endswith(t) for t in BAD_TLDS)),
         int(any(s in host for s in SHORTENERS)),
