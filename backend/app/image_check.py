@@ -452,7 +452,18 @@ def _vision_bytes(img: Image.Image) -> tuple[bytes, str]:
     return b.getvalue(), "image/jpeg"
 
 
+_HEAVY = __import__("threading").Semaphore(1)  # máy chủ miễn phí 512 MB: mỗi lúc chỉ phân tích 1 ảnh
+
+
 def analyze_image(raw: bytes, use_vision: bool = True) -> dict:
+    with _HEAVY:
+        try:
+            return _analyze_image(raw, use_vision)
+        finally:
+            __import__("gc").collect()
+
+
+def _analyze_image(raw: bytes, use_vision: bool = True) -> dict:
     t0 = time.time()
     img = Image.open(io.BytesIO(raw))
     fmt = img.format or "?"

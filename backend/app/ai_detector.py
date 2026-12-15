@@ -50,26 +50,28 @@ def _download():
 
 
 def _load_safetensors(path: str) -> dict:
+    # Ánh xạ tệp trọng số vào bộ nhớ (memmap): không chép 87 MB vào RAM của tiến trình,
+    # hệ điều hành tự nạp/nhả trang khi cần → an toàn cho máy chủ miễn phí 512 MB.
     with open(path, "rb") as f:
         n = struct.unpack("<Q", f.read(8))[0]
         header = json.loads(f.read(n))
-        base = 8 + n
-        out = {}
-        for k, v in header.items():
-            if k == "__metadata__":
-                continue
-            assert v["dtype"] == "F32"
-            s, e = v["data_offsets"]
-            f.seek(base + s)
-            out[k.removeprefix("vit.")] = np.frombuffer(f.read(e - s), dtype=np.float32).reshape(v["shape"])
+    base = 8 + n
+    mm = np.memmap(path, dtype=np.uint8, mode="r")
+    out = {}
+    for k, v in header.items():
+        if k == "__metadata__":
+            continue
+        assert v["dtype"] == "F32"
+        s, e = v["data_offsets"]
+        out[k.removeprefix("vit.")] = mm[base + s: base + e].view(np.float32).reshape(v["shape"])
     # chuẩn bị sẵn: chiếu patch thành ma trận, chuyển vị các lớp tuyến tính
-    w = {"patch_w": out["patch_embed.proj.weight"].reshape(DIM, -1).T.copy(), "patch_b": out["patch_embed.proj.bias"],
+    w = {"patch_w": out["patch_embed.proj.weight"].reshape(DIM, -1).T, "patch_b": out["patch_embed.proj.bias"],
          "cls": out["cls_token"].reshape(1, DIM), "pos": out["pos_embed"].reshape(-1, DIM),
-         "norm_w": out["norm.weight"], "norm_b": out["norm.bias"], "head_w": out["head.weight"].T.copy(), "head_b": out["head.bias"]}
+         "norm_w": out["norm.weight"], "norm_b": out["norm.bias"], "head_w": out["head.weight"].T, "head_b": out["head.bias"]}
     for i in range(DEPTH):
         p = f"blocks.{i}."
         for name in ("attn.qkv", "attn.proj", "mlp.fc1", "mlp.fc2"):
-            w[p + name + ".w"] = out[p + name + ".weight"].T.copy()
+            w[p + name + ".w"] = out[p + name + ".weight"].T
             w[p + name + ".b"] = out[p + name + ".bias"]
         for name in ("norm1", "norm2"):
             w[p + name + ".w"] = out[p + name + ".weight"]
