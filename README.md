@@ -95,7 +95,7 @@ npm run dev
 ```bash
 cd backend
 pip install -r requirements-dev.txt
-pytest -q          # 72 bài kiểm thử: tin nhắn, link, cuộc gọi, ghi âm, sao kê, ảnh AI, bill giả, tra cứu, QR, báo cáo, chatbot...
+pytest -q          # 84 bài kiểm thử: tin nhắn, link, cuộc gọi, ghi âm, sao kê, ảnh AI, bill giả, tra cứu, QR, báo cáo, chatbot...
 ```
 
 ---
@@ -267,8 +267,40 @@ Hệ thống thử đọc **phần công khai** của trang (thẻ og:title/desc
 - **Bản đồ**: lớp vàng là mức nén (ELA), ô đỏ là vùng lệch hẳn phần còn lại. Chữ to, logo trên ảnh chụp màn hình cũng có thể bị tô, nên đây là **chỉ báo phụ để xem bằng mắt**, không tự kết luận.
 - Tốc độ: các phép đo chạy song song, ảnh được thu nhỏ một lần (≤1600px), ảnh gửi Groq thu về ≤1280px, mô hình học sâu được giữ sẵn trong bộ nhớ. Phần đo trên máy khoảng 0,1–0,3 giây; thời gian còn lại là chờ Groq.
 
+## 2q. Risk Engine 0–100, khung xác minh 3 chiều, dán ảnh chụp màn hình (đợt 7)
+
+**Ba thành phần tách riêng.** AI Detection (bộ luật, thư viện 20 kịch bản, phân tích ý đồ, mô hình học máy, kiểm tra kỹ thuật) chỉ phát hiện và giải thích dấu hiệu. **Risk Engine** (`backend/app/risk_engine.py`) tính điểm. **Evidence Engine** lưu bằng chứng, nguồn, thời điểm, độ tin cậy (`backend/data/evidence.db`, xem lại qua `GET /api/evidence/{mã}`).
+
+**Công thức** `R = Σ Wᵢ × Sᵢ / 4`, S từ 0 đến 4 (0 không phát hiện … 4 được xác minh rõ ràng). Tiêu chí không có dữ liệu ghi **“Chưa xác định”**, không tính bằng 0; kết quả báo thêm “điểm có thể lên tới …”. Dưới 50% trọng số có dữ liệu mà điểm thấp thì hiện **“Chưa đủ dữ liệu để kết luận”** chứ không báo an toàn.
+Thang chung toàn site: **0–24 Rủi ro thấp, 25–49 Rủi ro trung bình, 50–74 Rủi ro cao, 75–100 Rủi ro rất cao**.
+
+**Trọng số** nằm trong `backend/app/config/risk_weights.json` (sửa là có hiệu lực, tổng mỗi đối tượng phải bằng 100). Sáu bảng Số điện thoại, Số tài khoản, Mã QR, Website, Mạng xã hội, Email lấy đúng theo đặc tả. Tin nhắn và cuộc gọi chưa có trong đặc tả nên nhóm đề xuất thêm (Khớp kịch bản 40%, Giả danh 15–20%, OTP/mật khẩu 15%, Chuyển tiền 10–15%, Link 10%, Thúc ép 10%), cần chuyên gia hiệu chỉnh.
+
+**Cảnh báo khẩn cấp** (không chờ đủ 75 điểm): đòi OTP / mật khẩu / thông tin thẻ / cài ứng dụng điều khiển máy; link nằm trong danh sách phishing đã xác minh. Nhóm thêm 2 trường hợp: giả danh công an / cơ quan yêu cầu chuyển tiền, và “cơ quan nhà nước” nhưng tài khoản nhận đứng tên cá nhân.
+
+**Độ tin cậy** hiển thị riêng, không nhân vào điểm: Rất cao (nguồn chính thức / an ninh mạng chuyên môn), Cao (dữ liệu kỹ thuật kiểm chứng được, nhiều nguồn độc lập), Trung bình (nhiều phản ánh chưa xác minh), Thấp (một phản ánh hoặc AI suy luận).
+
+**Ba chiều xác minh**, mỗi chiều 4 trạng thái *Đã xác minh / Cần xác minh / Có dấu hiệu lừa đảo / Không đủ dữ liệu*: **Hợp lệ** (đúng định dạng, tồn tại), **Chính chủ** (thuộc đúng người/tổ chức), **An toàn**. Không bao giờ gộp thành “an toàn” khi các chiều mâu thuẫn (vd tên chủ tài khoản khớp nhưng có cảnh báo).
+
+Mỗi kết quả trả đủ 5 thông tin: kết quả xác minh, dấu hiệu, nguồn đối chiếu, thời điểm cập nhật, độ tin cậy + giới hạn.
+
+| Công cụ | Thêm trong đợt này |
+|---|---|
+| Website | Danh tiếng **Google Safe Browsing** (đặt `GOOGLE_SAFE_BROWSING_KEY`, miễn phí, dùng phi thương mại) và danh sách **OpenPhish** (tự tải, lưu đệm 6 giờ). PhishTank không còn cấp khóa mới; nếu có file dữ liệu thì đặt `PHISHTANK_FILE`. |
+| Email | Dán **header gốc** hoặc tải **file .eml**: đọc SPF/DKIM/DMARC do máy chủ nhận ghi, tra bản ghi SPF/DMARC/MX qua DNS (dnspython), tự kiểm chữ ký DKIM khi có đủ thư (dkimpy), so From / Reply-To / Return-Path, bắt link có chữ hiển thị khác link thật. |
+| Số điện thoại | Nguồn danh sách tổng đài chính thức kèm ngày cập nhật, lịch sử phản ánh (thời gian, nội dung), cảnh báo số hiển thị có thể bị giả mạo. |
+| Mạng xã hội | Hướng dẫn tự xem “Tính minh bạch của Trang” (Facebook không có API công khai), ô **website chính thức** để so link trên trang. |
+| Mã QR | So **số tiền** và **tên người nhận** với khoản bạn định trả; nội dung chuyển khoản kiểu “nộp phí xác minh” bị đánh dấu. |
+| Số tài khoản | Tra tên thụ hưởng qua dịch vụ được cấp phép là **tùy chọn** (`VIETQR_CLIENT_ID` + `VIETQR_API_KEY`, API tra cứu của VietQR.io, chưa thử với khóa thật). Không cấu hình thì chiều Chính chủ là “Không đủ dữ liệu”, trừ khi bạn nhập tên app ngân hàng hiển thị. |
+
+**Ảnh chụp màn hình ở mọi công cụ.** Tin nhắn, Cuộc gọi, Giao dịch, Ảnh & hóa đơn, 6 tab Tra cứu và SAFE AI đều nhận ảnh: bấm chọn, **kéo thả**, hoặc **sao chép ảnh rồi nhấn Ctrl+V (⌘+V)** là gửi và phân tích luôn. Ảnh có chữ được đọc bằng Groq vision (cần `GROQ_API_KEY`) hoặc EasyOCR trên máy (`cai-them-ai.bat`); không có cả hai thì ô ảnh báo lỗi rõ ràng.
+
+**Trang SAFE Risk Calculator** (`/risk-calculator`): chọn đối tượng, kéo thanh 0–4 cho từng tiêu chí, đánh dấu “Không có dữ liệu” để thấy điểm tối đa có thể. Đây là công cụ minh họa, không kết nối dữ liệu thật.
+
+**Bộ kiểm thử thực tế** sau khi chuyển sang Risk Engine: 75/76 câu đúng, bắt đủ 49/49 câu lừa đảo, 1 tin bình thường bị “Rủi ro trung bình”. Bộ này nhỏ và do nhóm tự viết nên kết quả còn lạc quan.
+
 ## 2j. Nhận diện Fanpage lừa đảo (Tra cứu → Mạng xã hội)
-Nhập link, có thể thêm tên trang, nội dung bài/tin nhắn, tên người nhận tiền. Chấm 6 nhóm: G1 Danh tính (25đ), G2 Nội dung bài (20), G3 Giao dịch/thanh toán (20), G4 Tương tác (15), G5 Hành vi trang (15), G6 Báo cáo cộng đồng (5). Mức: 0–24 thấp, 25–49 cần xác minh, 50–74 cao, 75–100 rất cao. Kết quả tách **dữ liệu quan sát được** và **suy luận**, kèm giới hạn (không xem được lịch sử đổi tên, số người theo dõi thật…). Trang mới lập hay ít tương tác không tự nó là bằng chứng lừa đảo.
+Nhập link, có thể thêm tên trang, nội dung bài/tin nhắn, tên người nhận tiền. Chấm 6 nhóm: G1 Danh tính (25đ), G2 Nội dung bài (20), G3 Giao dịch/thanh toán (20), G4 Tương tác (15), G5 Hành vi trang (15), G6 Báo cáo cộng đồng (5). Từ đợt 7, điểm cuối cùng của trang do Risk Engine tính theo bảng E (mục 2q); các nhóm G1–G6 vẫn hiển thị để giải thích. Kết quả tách **dữ liệu quan sát được** và **suy luận**, kèm giới hạn (không xem được lịch sử đổi tên, số người theo dõi thật…). Trang mới lập hay ít tương tác không tự nó là bằng chứng lừa đảo.
 
 ### Biến môi trường Groq (tùy chọn)
 | Biến | Mặc định | Dùng cho |
@@ -277,6 +309,10 @@ Nhập link, có thể thêm tên trang, nội dung bài/tin nhắn, tên ngư�
 | `GROQ_MODEL` | `whisper-large-v3` | Ghi âm |
 | `GROQ_VISION_MODEL` | `qwen/qwen3.8-27b` | Đọc ảnh giao dịch / bill (đổi nếu Groq ngừng mô hình này) |
 | `GROQ_CHAT_MODEL` | (danh sách ở trên) | Chatbot |
+| `GOOGLE_SAFE_BROWSING_KEY` | (trống) | Danh tiếng website / link (mục 2q) |
+| `OPENPHISH_FEED_URL` | `https://openphish.com/feed.txt` | Danh sách phishing cộng đồng |
+| `PHISHTANK_FILE` | (trống) | File danh sách PhishTank (nếu có) |
+| `VIETQR_CLIENT_ID`, `VIETQR_API_KEY` | (trống) | Tra tên thụ hưởng qua dịch vụ cấp phép (tùy chọn) |
 
 ---
 
@@ -382,12 +418,16 @@ Mở `backend/train_colab.ipynb` trên https://colab.research.google.com, làm t
 | POST | `/api/fraud-check` | `{"amount", "avg_amount", "hour", "new_recipient", "recipient_age_days", "tx_last_24h", "new_device", "location_change", "on_call", "note"}` |
 | POST | `/api/bill-check` | form-data: `file` (ảnh bill) |
 | POST | `/api/check/phone` | `{"phone": "...", "context": "(tùy chọn) người gọi nói gì"}` |
-| POST | `/api/check/account` | `{"account", "bank", "expected_name", "shown_name"}` |
-| POST | `/api/check/qr` | form-data: `file` (ảnh QR) hoặc `text`, tùy chọn `expected_name` |
-| POST | `/api/check/social` | `{"link", "page_name", "content", "beneficiary"}` |
+| POST | `/api/check/account` | `{"account", "bank", "expected_name", "shown_name", "note", "amount"}` |
+| POST | `/api/check/qr` | form-data: `file` (ảnh QR) hoặc `text`, tùy chọn `expected_name`, `expected_amount`, `purpose` |
+| POST | `/api/check/social` | `{"link", "page_name", "content", "beneficiary", "official_site"}` |
 | POST | `/api/check/social-image` | form-data: `file` (ảnh chụp trang), tùy chọn `link`, `page_name`, `content`, `beneficiary` |
 | POST | `/api/check/website` | `{"url": "..."}` |
 | POST | `/api/check/email` | `{"sender", "subject", "body"}` |
+| POST | `/api/check/email-raw` | form-data: `file` (.eml) hoặc `raw` (header gốc) |
+| POST | `/api/ocr` | form-data: `file` (ảnh chụp màn hình) → chữ trong ảnh |
+| GET | `/api/risk/config` | Bộ trọng số Risk Engine |
+| GET | `/api/evidence/{id}` | Bằng chứng đã lưu của một lần kiểm tra |
 | POST | `/api/reports` | `{"type", "value", "category", "description"}` |
 | GET | `/api/reports/stats` | Số liệu báo cáo (đã che bớt) |
 | POST | `/api/chat` | `{"message": "...", "history": [{"role", "content"}]}` |

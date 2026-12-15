@@ -9,3 +9,4 @@ frontend/.next/
 .env
 .env.local
 backend/data/reports.db
+backend/data/evidence.db

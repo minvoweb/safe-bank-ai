@@ -14,3 +14,5 @@ openpyxl>=3.1
 xlrd>=2.0
 opencv-python-headless>=4.8
 python-docx>=1.1
+dkimpy>=1.1   # tự kiểm chữ ký DKIM của file .eml
+dnspython>=2.6   # tra bản ghi SPF / DMARC / MX

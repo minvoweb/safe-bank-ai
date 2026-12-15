@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import PageHeader, { EmptyResult, ErrorBox, Spinner } from "@/components/PageHeader";
 import RiskResultView from "@/components/RiskResult";
+import ImageDrop from "@/components/ImageDrop";
 import { postForm, postJSON, type AudioResult, type RiskResult } from "@/lib/api";
 
 type SpeechRecResult = { isFinal: boolean; 0: { transcript: string } };
@@ -221,6 +222,8 @@ export default function TrustCheckPage() {
                   maxLength={8000}
                 />
               </label>
+              <ImageDrop ocr label="Hoặc dán / tải ảnh chụp màn hình (tin nhắn Zalo, lịch sử cuộc gọi, phụ đề...)"
+                onText={(t) => analyzeText(t)} />
               <div>
                 <p className="mb-2 text-sm text-slate-500">Thử nhanh với kịch bản:</p>
                 <div className="flex flex-wrap gap-2">

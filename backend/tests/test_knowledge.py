@@ -36,7 +36,7 @@ def test_kb_search_respects_domain():
 
 def test_tool_results_carry_knowledge():
     r = c.post("/api/trust-check", json={"transcript": "Tôi là công an, anh chuyển toàn bộ tiền vào tài khoản tạm giữ, không được nói với ai"}).json()
-    assert r["knowledge"] and r["level"] == "Rủi ro rất cao" and r["scenarios"]
+    assert r["knowledge"] and r["level"] in ("Rủi ro rất cao", "Cảnh báo khẩn cấp") and r["scenarios"]
 
 
 def test_admin_upload_requires_key(tmp_path, monkeypatch):
@@ -96,7 +96,7 @@ def test_ai_like_screenshot_flagged_and_real_one_not():
     real = c.post("/api/image-check", files={"file": ("b.png", _doc_image(0), "image/png")}).json()
     assert fake["screen_noise"] and not real["screen_noise"]
     assert fake["score"] > real["score"] and fake["looks_like_document"]
-    assert real["level"] == "Cần xác minh" and real["verdict"].startswith("Chưa xác định")
+    assert real["level"] == "Rủi ro trung bình" and real["verdict"].startswith("Chưa xác định")
 
 
 def test_bill_criteria_table():

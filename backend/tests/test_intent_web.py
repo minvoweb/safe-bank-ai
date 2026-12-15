@@ -40,14 +40,17 @@ def test_message_api_returns_intent():
 
 def test_phone_types_and_limits():
     r = check_phone("0899123456", "tôi là công an quận, chị chuyển tiền vào tài khoản tạm giữ")
-    assert r["level_code"] == "high" and r["info"]["Nhà mạng cấp số (theo đầu số)"] == "MobiFone"
+    assert r["level_code"] == "high" and r["risk"]["emergency"] and r["info"]["Nhà mạng cấp số (theo đầu số)"] == "MobiFone"
     assert "1414" in " ".join(r["self_check"]) and "Không tra được" in r["info"]["Đăng ký chính chủ"]
     r = check_phone("1900545413", "đọc mã OTP để hủy giao dịch")
     assert r["level_code"] == "high" and "Vietcombank" in r["info"]["Thuộc về"]
     r = check_phone("+375291234567")
     assert r["level_code"] == "medium" and "Belarus" in r["info"]["Mã nước"]
-    assert check_phone("0601234567")["level_code"] == "medium"
-    assert check_phone("02438123456")["level_code"] == "low"
+    r = check_phone("0601234567")
+    assert r["level_code"] == "medium" and r["verification"]["valid"]["status"] == "suspicious"
+    r = check_phone("02438123456")  # không có nội dung → không đủ dữ liệu, KHÔNG báo an toàn
+    assert r["risk"]["insufficient_data"] and r["verification"]["valid"]["status"] == "verified"
+    assert r["verification"]["ownership"]["status"] == "unknown" and r["risk"]["score_max"] > r["risk"]["score"]
 
 
 def test_website_content_analysis():
@@ -76,7 +79,8 @@ def test_social_topic_profile_and_honest_read_status():
     r = check_social("facebook.com/dautu.thongminh", "Đầu tư thông minh",
                      "Tham gia nhóm kín của chuyên gia, lãi 5% mỗi ngày. Nạp tối thiểu 2 triệu. Rút tiền trong 5 phút. "
                      "Cam kết hoàn vốn. Hôm qua anh Hùng lãi 30 triệu.", fetch=False)
-    assert r["level_code"] == "high" and r["topic_profile"]["money_ratio"] >= 0.4
+    assert r["level_code"] in ("medium", "high") and r["topic_profile"]["money_ratio"] >= 0.4
+    assert r["verification"]["ownership"]["status"] == "unknown" and r["transparency_guide"]
     assert "Không đọc được" in r["info"]["Đọc trang công khai"]
 
 

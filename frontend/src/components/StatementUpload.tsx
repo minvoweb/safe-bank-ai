@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { dropProps, usePastedImage } from "./ImageDrop";
 import { ErrorBox, Spinner } from "@/components/PageHeader";
 import { RiskBadge } from "@/components/RiskResult";
 import { postForm, type Signal } from "@/lib/api";
@@ -57,13 +58,20 @@ export default function StatementUpload({ onDetail }: { onDetail: (f: TxFeatures
     setRes(null);
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!file) return;
+  function takeFile(f: File) {
+    setFile(f); setRes(null);
+    submit(undefined, f);
+  }
+  usePastedImage(takeFile);
+
+  async function submit(e?: React.FormEvent, f0?: File) {
+    e?.preventDefault();
+    const file2 = f0 ?? file;
+    if (!file2) return;
     setErr("");
     setLoading(true);
     const fd = new FormData();
-    fd.append("file", file, file.name);
+    fd.append("file", file2, file2.name);
     if (extra.avg_amount) fd.append("avg_amount", extra.avg_amount);
     if (extra.recipient_age_days) fd.append("recipient_age_days", extra.recipient_age_days);
     (["new_recipient", "new_device", "on_call", "location_change"] as const).forEach((k) => extra[k] && fd.append(k, "true"));
@@ -85,7 +93,7 @@ export default function StatementUpload({ onDetail }: { onDetail: (f: TxFeatures
     <div className="space-y-6">
       <form onSubmit={submit} className="card grid gap-6 p-6 lg:grid-cols-2">
         <div className="space-y-3">
-          <label className="flex min-h-[170px] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-6 text-center transition hover:border-brand-500 hover:bg-brand-50">
+          <label {...dropProps(takeFile)} className="flex min-h-[170px] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-6 text-center transition hover:border-brand-500 hover:bg-brand-50">
             <span className="text-4xl">📄</span>
             {file ? (
               <>
@@ -95,7 +103,7 @@ export default function StatementUpload({ onDetail }: { onDetail: (f: TxFeatures
             ) : (
               <>
                 <span className="font-semibold text-slate-800">Tải bản sao kê hoặc ảnh chụp giao dịch</span>
-                <span className="text-xs text-slate-500">Excel, CSV, PDF (xuất từ app/ internet banking) hoặc ảnh chụp màn hình PNG/JPG</span>
+                <span className="text-xs text-slate-500">Excel, CSV, PDF (xuất từ app/ internet banking) hoặc ảnh chụp màn hình PNG/JPG · kéo thả, hoặc sao chép ảnh rồi Ctrl+V để dán</span>
               </>
             )}
             <input type="file" className="hidden" accept=".csv,.xlsx,.xls,.pdf,image/png,image/jpeg,image/webp"

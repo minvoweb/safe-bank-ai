@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import Markdown from "@/components/Markdown";
 import { RiskBadge } from "@/components/RiskResult";
-import { postJSON } from "@/lib/api";
+import { dropProps, usePastedImage } from "@/components/ImageDrop";
+import { ocrImage, postJSON } from "@/lib/api";
 
 type Code = "low" | "medium" | "high";
 type Tool = { tool: string; value: string; level: string; level_code: Code; reasons?: string[] };
@@ -37,6 +38,23 @@ export default function SafeAiPage() {
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [msgs, loading]);
+
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [reading, setReading] = useState(false);
+  async function sendImage(f: File) {
+    if (!f.type.startsWith("image/") || loading || reading) return;
+    setErr("");
+    setReading(true);
+    try {
+      const r = await ocrImage(f);
+      await send(`[Ảnh chụp màn hình] Kiểm tra giúp tôi nội dung này:\n${r.text}`);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setReading(false);
+    }
+  }
+  usePastedImage(sendImage);
 
   async function send(text: string) {
     const t = text.trim();
@@ -132,13 +150,16 @@ export default function SafeAiPage() {
               ))}
             </div>
           )}
-          <form onSubmit={(e) => { e.preventDefault(); send(input); }} className="flex gap-2">
+          <form {...dropProps(sendImage)} onSubmit={(e) => { e.preventDefault(); send(input); }} className="flex gap-2">
+            <button type="button" title="Gửi ảnh chụp màn hình (hoặc dán Ctrl+V, kéo thả)" onClick={() => fileRef.current?.click()}
+              className="rounded-xl border border-slate-300 px-3 text-lg hover:bg-slate-50" disabled={loading || reading}>{reading ? "⏳" : "🖼️"}</button>
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) sendImage(f); e.target.value = ""; }} />
             <textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
               rows={1}
-              placeholder="Nhập câu hỏi hoặc dán tin nhắn đáng ngờ…"
+              placeholder="Nhập câu hỏi, dán tin nhắn đáng ngờ, hoặc dán ảnh chụp màn hình (Ctrl+V)…"
               className="max-h-32 flex-1 resize-none rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
             />
             <button className="btn-primary px-5" disabled={loading || !input.trim()}>Gửi</button>

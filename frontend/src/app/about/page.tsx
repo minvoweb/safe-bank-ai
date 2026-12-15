@@ -148,7 +148,7 @@ export default function AboutPage() {
             <li><b className="text-navy">Tin nhắn / cuộc gọi:</b> 55% xác suất từ mô hình NLP + 45% điểm từ hơn 25 nhóm dấu hiệu (OTP, đe dọa, giả danh, giữ bí mật, cài app lạ, tống tiền, thuê tài khoản...). Khi nhiều dấu hiệu ghép thành một kịch bản lừa đảo đã biết (ví dụ giả công an + yêu cầu chuyển tiền) thì điểm không thấp hơn mức sàn của kịch bản đó.</li>
             <li><b className="text-navy">Đường link:</b> Random Forest trên 12 đặc trưng (đuôi tên miền, IP, link rút gọn, tên miền nhái, HTTPS...).</li>
             <li><b className="text-navy">Giao dịch:</b> 85% xác suất từ Random Forest + 15% nếu Isolation Forest phát hiện bất thường.</li>
-            <li><b className="text-navy">Phân mức:</b> 0–29 Rủi ro thấp, 30–59 Cần xác minh, 60–79 Rủi ro cao, 80–100 Rủi ro rất cao.</li>
+            <li><b className="text-navy">Phân mức:</b> 0–24 Rủi ro thấp, 25–49 Rủi ro trung bình, 50–74 Rủi ro cao, 75–100 Rủi ro rất cao (R = Σ trọng số × mức độ S/4). Cảnh báo khẩn cấp khi có yêu cầu OTP/mật khẩu hoặc link phishing đã xác minh.</li>
             <li><b className="text-navy">Ảnh & hóa đơn:</b> ảnh không có nguồn gốc xác thực luôn ở mức tối thiểu “Cần xác minh”. Bill chấm theo 10 tiêu chí R01–R10; bill không bao giờ chứng minh tiền đã về, phải xem trong ứng dụng ngân hàng.</li>
             <li><b className="text-navy">Knowledge Base:</b> tài liệu trong thư mục knowledge/ được tự chia đoạn, tự phân loại theo công cụ (cuộc gọi, tin nhắn, ảnh, link…) và hiện ở mục “Kiến thức liên quan”.</li>
           </ul>

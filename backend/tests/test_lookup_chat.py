@@ -20,9 +20,10 @@ def _tmp_db(tmp_path, monkeypatch):
 
 
 def test_phone():
-    assert c.post("/api/check/phone", json={"phone": "0123 456 789"}).json()["level_code"] == "high"
+    r = c.post("/api/check/phone", json={"phone": "0123 456 789"}).json()
+    assert r["level_code"] != "low" and r["verification"]["overall"]["status"] == "suspicious"
     r = c.post("/api/check/phone", json={"phone": "+84 912 345 678"}).json()
-    assert r["level_code"] == "low" and r["info"]["Nhà mạng cấp số (theo đầu số)"] == "VinaPhone" and "self_check" in r
+    assert r["level_code"] == "medium" and r["risk"]["insufficient_data"] and r["info"]["Nhà mạng cấp số (theo đầu số)"] == "VinaPhone" and "self_check" in r
     assert c.post("/api/check/phone", json={"phone": "+1 202 555 0100"}).json()["level_code"] == "medium"
 
 
@@ -30,7 +31,8 @@ def test_community_reports_raise_level():
     for i in range(3):
         assert c.post("/api/reports", json={"type": "phone", "value": "0987 000 111", "category": "Giả danh shipper"}).status_code == 200
     r = c.post("/api/check/phone", json={"phone": "0987000111"}).json()
-    assert r["db"]["community"] == 3 and r["level_code"] == "high"
+    assert r["db"]["community"] == 3 and r["level_code"] != "low"
+    assert len(r["report_history"]) == 3 and r["confidence"]["level"] in ("Thấp", "Trung bình")
     st = c.get("/api/reports/stats").json()
     assert st["community_total"] == 3 and "***" in st["recent"][0]["value"]
     assert c.post("/api/reports", json={"type": "xyz", "value": "abc"}).status_code == 400
@@ -40,14 +42,17 @@ def test_account_name_mismatch():
     r = c.post("/api/check/account", json={"account": "123456789", "expected_name": "Công an quận 3", "shown_name": "TRAN THI MAI"}).json()
     assert r["level_code"] == "high"
     ok = c.post("/api/check/account", json={"account": "123456789", "expected_name": "Nguyễn Văn An", "shown_name": "NGUYEN VAN AN"}).json()
-    assert ok["level_code"] == "low"
+    assert ok["level_code"] == "low" and ok["verification"]["ownership"]["status"] == "verified"
+    assert ok["verification"]["overall"]["status"] != "verified"  # tên khớp KHÔNG có nghĩa là an toàn
+    na = c.post("/api/check/account", json={"account": "123456789"}).json()
+    assert na["verification"]["ownership"]["status"] == "unknown"
 
 
-@pytest.mark.parametrize("name,level", [("qr-hop-le-mau.png", "low"), ("qr-dang-ngo-mau.png", "high"), ("qr-link-gia-mau.png", "high")])
+@pytest.mark.parametrize("name,level", [("qr-hop-le-mau.png", "low"), ("qr-dang-ngo-mau.png", "warn"), ("qr-link-gia-mau.png", "warn")])
 def test_qr_images(name, level):
     with open(os.path.join(MAU, name), "rb") as f:
         r = c.post("/api/check/qr", files={"file": (name, f.read(), "image/png")}).json()
-    assert r["level_code"] == level, r
+    assert (r["level_code"] == "low") == (level == "low"), r
 
 
 def test_qr_crc_tampered():
@@ -56,17 +61,22 @@ def test_qr_crc_tampered():
     bad = p.replace("0123456789", "0123456780")
     assert c.post("/api/check/qr", data={"text": p}).json()["level_code"] == "low"
     r = c.post("/api/check/qr", data={"text": bad}).json()
-    assert r["level_code"] == "high" and any("CRC" in s["message"] for s in r["signals"])
+    assert r["level_code"] != "low" and any("CRC" in s["message"] for s in r["signals"])
+    assert r["verification"]["valid"]["status"] == "suspicious"
     r2 = c.post("/api/check/qr", data={"text": p, "expected_name": "Shop Hoa Tươi Lan Anh"}).json()
-    assert r2["level_code"] == "high"
+    assert r2["level_code"] != "low" and r2["verification"]["ownership"]["status"] == "suspicious"
+    r3 = c.post("/api/check/qr", data={"text": p, "expected_amount": "50000"}).json()
+    assert any("KHÁC số tiền" in s["message"] for s in r3["signals"])
 
 
 def test_social_and_email():
-    assert c.post("/api/check/social", json={"link": "facebook.com/hotro.khachhang.nganhang24h"}).json()["level_code"] == "high"
-    assert c.post("/api/check/social", json={"link": "https://www.facebook.com/nguyen.van.an.1999"}).json()["level_code"] == "low"
+    r = c.post("/api/check/social", json={"link": "facebook.com/hotro.khachhang.nganhang24h"}).json()
+    assert r["level_code"] != "low" and r["risk"]["rows"][1]["s"] == 3
+    r = c.post("/api/check/social", json={"link": "https://www.facebook.com/nguyen.van.an.1999"}).json()
+    assert r["risk"]["score"] == 0 and r["verification"]["overall"]["status"] != "verified"
     r = c.post("/api/check/email", json={"sender": "Vietcombank <thongbao.vcb@gmail.com>", "subject": "Tài khoản bị khóa",
                                          "body": "Xác thực ngay tại http://vcb-xacthuc.xyz/login"}).json()
-    assert r["level_code"] == "high"
+    assert r["level_code"] != "low" and r["verification"]["ownership"]["status"] == "unknown"
 
 
 @pytest.mark.parametrize("t,n", [("Hai mươi lăm triệu đồng", 25_000_000), ("Hai triệu năm trăm nghìn đồng", 2_500_000),

@@ -11,19 +11,15 @@ import pandas as pd
 
 from .features import (SAFE_RULES, TEXT_RULES, explain_url, extract_urls, match_text_rules, normalize_text,
                        url_features)
-from . import intent
+from . import intent, reputation
+from .risk_engine import Risk, apply, level_of_points
 from .train import MODEL_DIR, TX_FEATURES, main as train_main, tx_frame
 
-# Thang điểm theo Knowledge Base (10_risk_scoring.md): 0–29 thấp, 30–59 cần xác minh, 60–79 cao, 80–100 rất cao.
+# Thang điểm thống nhất (config/risk_weights.json): 0–24 thấp, 25–49 trung bình, 50–74 cao, 75–100 rất cao.
 # Giao diện dùng 3 mức; từ 80 điểm hiển thị "Rủi ro rất cao" (vẫn thuộc mức "high").
-LEVELS = [(0.30, "Rủi ro thấp", "low"), (0.60, "Cần xác minh", "medium"), (0.80, "Rủi ro cao", "high"), (1.01, "Rủi ro rất cao", "high")]
-
-
 def level_of(score: float):
-    for th, vi, code in LEVELS:
-        if score < th:
-            return vi, code
-    return "Rủi ro rất cao", "high"
+    """Thang 4 mức thống nhất toàn site (đọc từ config/risk_weights.json): 0–24 / 25–49 / 50–74 / 75–100."""
+    return level_of_points(score * 100)
 
 
 # ---------------------------------------------------------------------------
@@ -100,6 +96,126 @@ def scenario_floor(codes: set[str]) -> tuple[float, list[str]]:
     elif n == 2:
         floor = max(floor, 0.38)
     return floor, [name for _, name in sorted(matched, key=lambda x: -x[0])]
+
+
+
+def content_criteria(rk: Risk, text: str, crit_imp: str | None, crit_money: str | None, crit_otp: str | None,
+                      crit_pressure: str | None, source: str):
+    """Đọc nội dung (tin nhắn / lời kể cuộc gọi / thư) → tiêu chí chung. Trả (mã dấu hiệu, kịch bản)."""
+    hits = {h["code"]: h for h in match_text_rules(text, TEXT_RULES)}
+    codes = set(hits)
+    floor, scen = scenario_floor(codes)
+
+    def ev(*cs):
+        return next((hits[c]["evidence"] for c in cs if c in hits), "")
+    if crit_imp:
+        imp = codes & {"impersonate_bank", "authority", "org_impersonation", "relative", "family_emergency"}
+        if imp:
+            c0 = sorted(imp)[0]
+            rk.hit(crit_imp, 3, hits[c0]["message"], ev(c0), source=source)
+        else:
+            rk.checked(crit_imp, "Nội dung không thấy xưng danh tổ chức / người thân", source=source, tier="ai")
+    if crit_otp:
+        cr = codes & {"otp", "credentials", "remote_app", "card_upgrade"}
+        if cr & {"otp", "credentials", "remote_app"}:
+            c0 = next(c for c in ("otp", "credentials", "remote_app") if c in cr)
+            rk.hit(crit_otp, 4, hits[c0]["message"], ev(c0), source=source)
+            rk.emergency({"otp": "Có yêu cầu cung cấp mã OTP", "credentials": "Có yêu cầu mật khẩu / thông tin thẻ",
+                          "remote_app": "Có yêu cầu cài ứng dụng / cấp quyền điều khiển máy"}[c0])
+        elif cr:
+            rk.hit(crit_otp, 2, hits["card_upgrade"]["message"], ev("card_upgrade"), source=source)
+        else:
+            rk.checked(crit_otp, "Không thấy yêu cầu OTP, mật khẩu, thông tin thẻ", source=source, tier="ai")
+    if crit_money:
+        money = codes & {"transfer", "fee_first", "pay_to_receive", "shop_deposit"}
+        press = codes & {"urgent", "threat", "secrecy"}
+        if money:
+            c0 = sorted(money)[0]
+            s = 4 if codes & {"fee_first", "pay_to_receive"} or (money and press) else 3
+            rk.hit(crit_money, s, hits[c0]["message"], ev(c0), source=source)
+        else:
+            rk.checked(crit_money, "Không thấy yêu cầu chuyển tiền / nộp phí", source=source, tier="ai")
+    if "authority" in codes and codes & {"transfer", "fee_first", "pay_to_receive"}:
+        rk.emergency("Giả danh công an / cơ quan nhà nước yêu cầu chuyển tiền (cơ quan chức năng không bao giờ làm vậy)")
+    if crit_pressure:
+        press = codes & {"urgent", "threat", "secrecy"}
+        if press:
+            c0 = sorted(press)[0]
+            rk.hit(crit_pressure, 4 if len(press) >= 2 else 3, hits[c0]["message"], ev(c0), source=source)
+        else:
+            rk.checked(crit_pressure, "Không thấy thúc ép / đe dọa", source=source, tier="ai")
+    return codes, floor, scen
+
+
+def _s_from(x: float) -> int:
+    return 4 if x >= 0.8 else 3 if x >= 0.6 else 2 if x >= 0.4 else 1 if x >= 0.25 else 0
+
+
+
+
+def _text_engine(kind: str, text: str, floor: float, scenarios: list[str], ml_prob: float, it: dict | None, has_safe: bool,
+                 url_results: list[dict] | None = None, urls: list[str] | None = None) -> Risk:
+    """AI Detection (luật + kịch bản + ý đồ + ML) → tiêu chí → Risk Engine cho tin nhắn / cuộc gọi."""
+    rk = Risk(kind)
+    src = "Bộ luật nhận diện + thư viện kịch bản"
+    if text:
+        content_criteria(rk, text, "impersonation", "money_request", "credential_request", "pressure", src)
+        if floor > 0:
+            s = _s_from(floor)
+            if has_safe and s < 3:
+                s = max(0, s - 1)
+            if s:
+                rk.hit("scenario", s, ("Khớp kịch bản: " + scenarios[0]) if scenarios else "Nhiều dấu hiệu lừa đảo xuất hiện cùng lúc.", "",
+                       source=src, signal=False)
+        if it and (it.get("score") or 0) >= 0.4:
+            m0 = (it.get("matches") or [None])[0]
+            rk.hit("scenario", _s_from(float(it["score"])),
+                   "Phân tích ý đồ: " + (f"{m0['id']} – {m0['title']}" if m0 else (it.get("assessment") or it.get("reasoning", ""))[:160]),
+                   "; ".join(it.get("evidence", [])[:1]), source=f"Phân tích ý đồ ({it.get('engine', 'luật')})", signal=False)
+        if ml_prob >= 0.65:
+            rk.hit("scenario", 2 if ml_prob >= 0.85 else 1, f"Mô hình học máy đánh giá nội dung giống mẫu lừa đảo ({ml_prob*100:.0f}%).", "",
+                   source="Mô hình học máy (TF-IDF + Logistic Regression, huấn luyện trên dữ liệu giả lập)", signal=False)
+        lure = {h["code"] for h in match_text_rules(text, TEXT_RULES)} & {"job_scam", "prize", "investment", "loan", "customs_gift", "recovery_scam"}
+        if lure and (rk.s_of("scenario") or 0) < 2:
+            rk.hit("scenario", 2, "Có lời mời / mồi nhử thường gặp ở bước đầu của kịch bản lừa đảo (việc làm, trúng thưởng, đầu tư, vay) – chưa thấy bước đòi tiền.",
+                   "", source=src, signal=False)
+        votes = sum([bool(lure), floor >= 0.4, bool(it and (it.get("score") or 0) >= 0.4), ml_prob >= 0.85])
+        if votes >= 2 and (rk.s_of("scenario") or 0) < 3:
+            rk.hit("scenario", 3, "Các bộ phát hiện độc lập (bộ luật, phân tích ý đồ, mô hình học máy) cùng nhận định nội dung giống kịch bản lừa đảo.", "",
+                   source="Tổng hợp nhiều bộ phát hiện", signal=False)
+    if text and (rk.s_of("scenario") or 0) >= 4 and (rk.s_of("money_request") or 0) == 3:
+        rk.hit("money_request", 4, "Yêu cầu chuyển tiền nằm trong một kịch bản lừa đảo đã biết.", "", source=src, signal=False)
+    if rk.s_of("scenario") is None and text:
+        rk.checked("scenario", "Không khớp kịch bản lừa đảo nào", source=src, tier="ai")
+    if not text:
+        for c in ("scenario", "impersonation", "money_request", "credential_request", "pressure"):
+            rk.unknown(c, "Chưa có nội dung.")
+    if kind == "message":
+        if url_results:
+            for u in url_results:
+                p = u["score"]
+                if p >= 0.3:
+                    rk.hit("malicious_link", 3 if p >= 0.75 else 2 if p >= 0.5 else 1, (u["reasons"] or ["Mô hình URL đánh giá đáng ngờ"])[0], u["url"],
+                           source="Phân tích URL (cấu trúc, tên miền, mô hình URL)", tier="technical" if u["reasons"] else "ai", signal=False)
+            for u in (urls or [])[:3]:
+                for r in reputation.check(u):
+                    if r.get("listed"):
+                        rk.hit("malicious_link", 4, f"Link bị {r['source']} cảnh báo: {r['result']}.", u, source=r["source"], tier="expert",
+                               updated_at=r.get("updated_at"))
+                        rk.emergency("Có đường link nằm trong danh sách phishing/mã độc")
+            if rk.s_of("malicious_link") is None:
+                rk.checked("malicious_link", "Link không có dấu hiệu đáng ngờ", source="Phân tích URL")
+            if (rk.s_of("impersonation") or 0) >= 3 and (rk.s_of("malicious_link") or 0) >= 2 and (rk.s_of("scenario") or 0) < 3:
+                rk.hit("scenario", 3, "Mạo danh tổ chức kèm đường link đáng ngờ – kịch bản phishing thường gặp.", url_results[0]["url"],
+                       source="Bộ luật nhận diện + thư viện kịch bản", signal=False)
+        else:
+            rk.checked("malicious_link", "Không có đường link", source="Phân tích nội dung")
+    return rk
+
+
+MSG_LIMITS = ["AI phân tích dấu hiệu trong nội dung, KHÔNG kết luận người gửi là kẻ lừa đảo.",
+              "Trọng số cho tin nhắn / cuộc gọi là đề xuất của nhóm (đặc tả gốc chỉ có 6 đối tượng) – cần chuyên gia hiệu chỉnh.",
+              "Mô hình học máy được huấn luyện trên dữ liệu giả lập, chỉ là một nguồn phụ (độ tin cậy thấp)."]
 
 
 def _load(name):
@@ -243,16 +359,16 @@ def analyze_message(text: str, url: str | None = None, use_llm: bool = False):
     else:
         score = url_max
     it = intent.analyze(text, "message", use_llm) if text else None
-    score = _merge_intent(score, it)
-    score = float(max(0.0, min(1.0, score)))
-    lv, code = level_of(score)
-    return {
-        "module": "scam_checker", "intent": it, "score": round(score, 3), "level": lv, "level_code": code,
+    legacy = float(max(0.0, min(1.0, _merge_intent(score, it))))
+    rk = _text_engine("message", text, floor, scenarios, ml_prob, it, bool(text and safe_signals), url_results, urls)
+    res = {
+        "module": "scam_checker", "intent": it, "legacy_score": round(legacy, 3),
         "ml_probability": round(ml_prob, 3), "rule_score": round(rule_s, 3),
         "signals": _dedup(signals), "safe_signals": list(dict.fromkeys(safe_signals)),
-        "keywords": keywords, "urls": url_results, "advice": SCAM_ADVICE[code],
+        "keywords": keywords, "urls": url_results,
         "scenarios": scenarios, "scenario_floor": round(floor, 2), "labels": labels_of({h["code"] for h in hits}) if text else [],
     }
+    return apply(res, rk.result(None, None, MSG_LIMITS), SCAM_ADVICE)
 
 
 def analyze_call(transcript: str, caller: str | None = None, use_llm: bool = False):
@@ -263,6 +379,7 @@ def analyze_call(transcript: str, caller: str | None = None, use_llm: bool = Fal
     safe = match_text_rules(t, SAFE_RULES)
     rule_s = _rule_score(hits + safe)
     signals = [{"message": h["message"], "evidence": h["evidence"]} for h in hits]
+    mobile_claim = False
     if caller:
         c = re.sub(r"\D", "", caller)
         if c and not (c.startswith("1900") or c.startswith("1800") or len(c) <= 5):
@@ -270,22 +387,27 @@ def analyze_call(transcript: str, caller: str | None = None, use_llm: bool = Fal
                 signals.append({"message": "Người gọi xưng là ngân hàng/cơ quan nhưng dùng số di động cá nhân, không phải tổng đài 1900/1800.",
                                 "evidence": caller})
                 rule_s = min(1.0, rule_s + 0.15)
+                mobile_claim = True
     floor, scenarios = scenario_floor({h["code"] for h in hits})
     if safe and floor < 0.6:
         floor = max(0.0, floor - 0.1)
     score = float(max(0.0, min(1.0, max(0.55 * ml_prob + 0.45 * rule_s, floor))))
     it = intent.analyze(t, "call", use_llm) if t else None
-    score = float(min(1.0, _merge_intent(score, it)))
-    lv, code = level_of(score)
-    impersonation = any(h["code"] in ("impersonate_bank", "authority", "relative", "family_emergency", "org_impersonation") for h in hits) and code != "low"
-    return {
-        "module": "trust_check", "intent": it, "score": round(score, 3), "level": lv, "level_code": code,
+    legacy = float(min(1.0, _merge_intent(score, it)))
+    rk = _text_engine("call", t, floor, scenarios, ml_prob, it, bool(safe))
+    if mobile_claim:
+        rk.hit("impersonation", 3, "Người gọi xưng là ngân hàng/cơ quan nhưng dùng số di động cá nhân, không phải tổng đài 1900/1800.", caller or "",
+               source="Đối chiếu số gọi đến", tier="technical", signal=False)
+    res = {
+        "module": "trust_check", "intent": it, "legacy_score": round(legacy, 3),
         "ml_probability": round(ml_prob, 3), "rule_score": round(rule_s, 3),
-        "impersonation_suspected": impersonation,
         "signals": _dedup(signals), "safe_signals": [h["message"] for h in safe],
-        "keywords": top_keywords(m.call, t) if ml_prob > 0.4 else [], "advice": CALL_ADVICE[code],
+        "keywords": top_keywords(m.call, t) if ml_prob > 0.4 else [],
         "scenarios": scenarios, "scenario_floor": round(floor, 2), "labels": labels_of({h["code"] for h in hits}),
     }
+    res = apply(res, rk.result(None, None, MSG_LIMITS + ["Số hiển thị khi gọi đến có thể bị giả mạo (caller ID spoofing)."]), CALL_ADVICE)
+    res["impersonation_suspected"] = bool(rk.s_of("impersonation")) and res["level_code"] != "low"
+    return res
 
 
 URGENT_RE = re.compile(r"gap|khan|cap cuu|tam giu|an toan|phi|thue|ho tro|vay|dau tu|nap|nhiem vu|xac minh")

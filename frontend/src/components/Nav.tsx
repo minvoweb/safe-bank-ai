@@ -12,6 +12,7 @@ export const LINKS = [
   { href: "/safe-ai", label: "SAFE AI" },
   { href: "/bao-cao", label: "Báo cáo" },
   { href: "/game", label: "Game" },
+  { href: "/risk-calculator", label: "Tính điểm" },
   { href: "/about", label: "Cách hoạt động" },
   { href: "/quan-tri", label: "Quản trị" },
 ];

@@ -1,0 +1,62 @@
+{
+  "_ghi_chu": "Bộ trọng số khởi tạo (MVP). Sửa trọng số tại đây, tổng mỗi đối tượng phải bằng 100. S là mức độ 0-4: 0 không phát hiện, 1 yếu, 2 trung bình, 3 mạnh, 4 được xác minh rõ ràng. Không có dữ liệu thì để chưa xác định, không tính bằng 0.",
+  "levels": [
+    {"max": 25, "label": "Rủi ro thấp", "code": "low", "meaning": "Chưa phát hiện dấu hiệu đáng kể."},
+    {"max": 50, "label": "Rủi ro trung bình", "code": "medium", "meaning": "Có dấu hiệu cần xác minh thêm."},
+    {"max": 75, "label": "Rủi ro cao", "code": "high", "meaning": "Có nhiều dấu hiệu đáng ngờ."},
+    {"max": 101, "label": "Rủi ro rất cao", "code": "high", "meaning": "Có bằng chứng hoặc nhiều tín hiệu nghiêm trọng."}
+  ],
+  "min_coverage": 50,
+  "objects": {
+    "phone": {"title": "Số điện thoại", "origin": "Đặc tả SAFE TRANSFER (bảng A)", "criteria": [
+      {"id": "verified_report", "label": "Có phản ánh lừa đảo được xác minh", "weight": 30},
+      {"id": "impersonation", "label": "Giả danh tổ chức, ngân hàng", "weight": 25},
+      {"id": "urgent_transfer", "label": "Yêu cầu chuyển tiền khẩn cấp", "weight": 20},
+      {"id": "otp_request", "label": "Yêu cầu OTP, mật khẩu", "weight": 15},
+      {"id": "report_history", "label": "Lịch sử phản ánh đáng tin cậy", "weight": 10}]},
+    "account": {"title": "Số tài khoản ngân hàng", "origin": "Đặc tả SAFE TRANSFER (bảng B)", "criteria": [
+      {"id": "verified_warning", "label": "Có cảnh báo được xác minh", "weight": 35},
+      {"id": "multi_reports", "label": "Liên quan đến nhiều phản ánh độc lập", "weight": 20},
+      {"id": "abnormal_tx", "label": "Thông tin giao dịch bất thường", "weight": 20},
+      {"id": "recipient_mismatch", "label": "Không nhất quán về người nhận", "weight": 15},
+      {"id": "mule", "label": "Có dấu hiệu sử dụng tài khoản trung gian", "weight": 10}]},
+    "qr": {"title": "Mã QR", "origin": "Đặc tả SAFE TRANSFER (bảng C)", "criteria": [
+      {"id": "malicious_url", "label": "URL độc hại được xác minh", "weight": 30},
+      {"id": "recipient_mismatch", "label": "Người nhận không khớp mục đích thanh toán", "weight": 25},
+      {"id": "abnormal_payment", "label": "Thông tin thanh toán bất thường", "weight": 20},
+      {"id": "reports", "label": "Có phản ánh liên quan", "weight": 15},
+      {"id": "content_mismatch", "label": "Nội dung QR không phù hợp mô tả", "weight": 10}]},
+    "website": {"title": "Website", "origin": "Đặc tả SAFE TRANSFER (bảng D)", "criteria": [
+      {"id": "phishing_feed", "label": "Có cảnh báo phishing/malware đáng tin cậy", "weight": 30},
+      {"id": "brand_impersonation", "label": "Giả mạo thương hiệu", "weight": 25},
+      {"id": "sensitive_collection", "label": "Thu thập thông tin nhạy cảm bất thường", "weight": 20},
+      {"id": "suspicious_domain", "label": "Tên miền có dấu hiệu giả mạo", "weight": 15},
+      {"id": "content_conflict", "label": "Nội dung và thông tin liên hệ mâu thuẫn", "weight": 10}]},
+    "social": {"title": "Mạng xã hội", "origin": "Đặc tả SAFE TRANSFER (bảng E)", "criteria": [
+      {"id": "verified_warning", "label": "Có cảnh báo lừa đảo được xác minh", "weight": 30},
+      {"id": "brand_impersonation", "label": "Giả mạo thương hiệu hoặc tổ chức", "weight": 25},
+      {"id": "money_request", "label": "Yêu cầu chuyển tiền bất thường", "weight": 20},
+      {"id": "suspicious_ads", "label": "Nội dung quảng cáo đáng ngờ", "weight": 15},
+      {"id": "contact_inconsistent", "label": "Thông tin liên hệ không nhất quán", "weight": 10}]},
+    "email": {"title": "Email", "origin": "Đặc tả SAFE TRANSFER (bảng F)", "criteria": [
+      {"id": "domain_spoof", "label": "Giả mạo tên miền tổ chức", "weight": 25},
+      {"id": "malicious_link", "label": "Liên kết độc hại", "weight": 25},
+      {"id": "credential_request", "label": "Yêu cầu thông tin đăng nhập/OTP", "weight": 20},
+      {"id": "auth_fail", "label": "Xác thực email thất bại hoặc bất thường", "weight": 15},
+      {"id": "pressure", "label": "Nội dung thúc ép, đe dọa", "weight": 10},
+      {"id": "sender_inconsistent", "label": "Địa chỉ người gửi không nhất quán", "weight": 5}]},
+    "message": {"title": "Tin nhắn", "origin": "Đề xuất bổ sung của nhóm phát triển (đặc tả gốc chưa có bảng cho tin nhắn) – cần chuyên gia hiệu chỉnh", "criteria": [
+      {"id": "scenario", "label": "Khớp kịch bản lừa đảo đã được cảnh báo (tổ hợp ai nhắn – yêu cầu gì – hứa gì)", "weight": 40},
+      {"id": "impersonation", "label": "Giả danh tổ chức, ngân hàng, người thân", "weight": 15},
+      {"id": "credential_request", "label": "Yêu cầu OTP, mật khẩu, thông tin thẻ, cài ứng dụng", "weight": 15},
+      {"id": "money_request", "label": "Yêu cầu chuyển tiền, nộp phí", "weight": 10},
+      {"id": "malicious_link", "label": "Đường link đáng ngờ / độc hại", "weight": 10},
+      {"id": "pressure", "label": "Thúc ép, đe dọa, yêu cầu giữ bí mật", "weight": 10}]},
+    "call": {"title": "Cuộc gọi", "origin": "Đề xuất bổ sung của nhóm phát triển (đặc tả gốc chưa có bảng cho cuộc gọi) – cần chuyên gia hiệu chỉnh", "criteria": [
+      {"id": "scenario", "label": "Khớp kịch bản lừa đảo đã được cảnh báo (tổ hợp ai gọi – yêu cầu gì – hứa gì)", "weight": 40},
+      {"id": "impersonation", "label": "Giả danh tổ chức, ngân hàng, người thân", "weight": 20},
+      {"id": "credential_request", "label": "Yêu cầu OTP, mật khẩu, thông tin thẻ, cài ứng dụng", "weight": 15},
+      {"id": "money_request", "label": "Yêu cầu chuyển tiền, nộp phí", "weight": 15},
+      {"id": "pressure", "label": "Thúc ép, đe dọa, yêu cầu giữ bí mật", "weight": 10}]}
+  }
+}

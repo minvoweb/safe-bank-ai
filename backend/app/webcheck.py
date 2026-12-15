@@ -253,9 +253,9 @@ def evaluate(url: str) -> tuple[float, list[dict], list[str], dict]:
         if age.get("registrar"):
             info["Nhà đăng ký"] = age["registrar"]
         if age["age_days"] < 30:
-            s = max(s, 0.65); sig.append({"message": f"Tên miền mới đăng ký {age['age_days']} ngày – trang lừa đảo thường dùng tên miền vừa tạo.", "evidence": age["registered"][:10]})
+            s = max(s, 0.65); sig.append({"message": f"Tên miền mới đăng ký {age['age_days']} ngày – trang lừa đảo thường dùng tên miền vừa tạo.", "evidence": age["registered"][:10], "crit": "suspicious_domain", "s": 3, "src": "RDAP (cơ quan đăng ký tên miền)"})
         elif age["age_days"] < 180:
-            s = max(s, 0.4); sig.append({"message": f"Tên miền còn khá mới ({age['age_days']} ngày).", "evidence": age["registered"][:10]})
+            s = max(s, 0.4); sig.append({"message": f"Tên miền còn khá mới ({age['age_days']} ngày).", "evidence": age["registered"][:10], "crit": "suspicious_domain", "s": 2, "src": "RDAP (cơ quan đăng ký tên miền)"})
         elif age["age_days"] > 3 * 365:
             safe.append(f"Tên miền đã đăng ký hơn {age['age_days'] // 365} năm (tên miền lâu năm không đảm bảo an toàn, nhưng ít gặp ở trang lừa đảo ngắn hạn).")
     else:
@@ -264,14 +264,14 @@ def evaluate(url: str) -> tuple[float, list[dict], list[str], dict]:
     if crt.get("ok"):
         info["Chứng chỉ SSL đầu tiên"] = f"{crt['first_seen']} ({crt['age_days']} ngày trước) – nguồn crt.sh"
         if not age.get("ok") and crt["age_days"] < 30:
-            s = max(s, 0.55); sig.append({"message": f"Chứng chỉ SSL đầu tiên của tên miền mới được cấp {crt['age_days']} ngày trước – website có thể vừa được dựng.", "evidence": crt["first_seen"]})
+            s = max(s, 0.55); sig.append({"message": f"Chứng chỉ SSL đầu tiên của tên miền mới được cấp {crt['age_days']} ngày trước – website có thể vừa được dựng.", "evidence": crt["first_seen"], "crit": "suspicious_domain", "s": 2, "src": "crt.sh (nhật ký chứng chỉ công khai)"})
     tls = r["tls"]
     if tls.get("ok"):
         info["Chứng chỉ SSL hiện tại"] = f"Cấp bởi {tls['issuer']} ngày {tls['issued']}, cho “{tls['subject']}”" + (" (có xác thực tổ chức)" if tls["org_validated"] else " (chỉ xác thực tên miền)")
         if tls["org_validated"]:
             safe.append(f"Chứng chỉ SSL ghi rõ tổ chức sở hữu: {tls['subject']}.")
     elif tls.get("invalid"):
-        s = max(s, 0.5); sig.append({"message": "Chứng chỉ SSL không hợp lệ (hết hạn, tự ký hoặc sai tên miền).", "evidence": tls["error"]})
+        s = max(s, 0.5); sig.append({"message": "Chứng chỉ SSL không hợp lệ (hết hạn, tự ký hoặc sai tên miền).", "evidence": tls["error"], "crit": "suspicious_domain", "s": 2, "src": "Kết nối HTTPS trực tiếp"})
         info["Chứng chỉ SSL hiện tại"] = tls["error"]
     else:
         info["Chứng chỉ SSL hiện tại"] = "Không kết nối được cổng HTTPS"
@@ -279,7 +279,7 @@ def evaluate(url: str) -> tuple[float, list[dict], list[str], dict]:
     if len(chain) > 1:
         info["Chuyển hướng"] = " → ".join(c["url"] for c in chain)[:300]
         if registrable(r["final_host"]) != d:
-            s = max(s, 0.45); sig.append({"message": f"Link chuyển hướng sang tên miền khác: {r['final_host']}.", "evidence": info["Chuyển hướng"][:150]})
+            s = max(s, 0.45); sig.append({"message": f"Link chuyển hướng sang tên miền khác: {r['final_host']}.", "evidence": info["Chuyển hướng"][:150], "crit": "content_conflict", "s": 2, "src": "Truy cập trang trực tiếp"})
     c = r["content"]
     if c:
         info["Tiêu đề trang"] = c["title"] or "(không có)"
@@ -288,20 +288,23 @@ def evaluate(url: str) -> tuple[float, list[dict], list[str], dict]:
             if not official:
                 bad = set(c["sensitive_fields"]) & {"mã OTP", "số thẻ", "CVV", "mã PIN"}
                 s = max(s, 0.8 if bad else 0.45)
-                sig.append({"message": f"Trang có ô yêu cầu nhập {', '.join(c['sensitive_fields'])} nhưng không phải tên miền chính thức đã biết.", "evidence": ", ".join(c["sensitive_fields"])})
+                sig.append({"message": f"Trang có ô yêu cầu nhập {', '.join(c['sensitive_fields'])} nhưng không phải tên miền chính thức đã biết.", "evidence": ", ".join(c["sensitive_fields"]), "crit": "sensitive_collection", "s": 4 if bad else 3, "src": "Nội dung trang (đọc trực tiếp)", "emergency": bool(bad or ("mật khẩu" in c["sensitive_fields"] and c["brands"]))})
         if c["brands"] and not official:
             b, real = c["brands"][0]
             s = max(s, 0.6 if not c["sensitive_fields"] else 0.85)
-            sig.append({"message": f"Trang nhắc tới thương hiệu “{b}” nhưng tên miền không phải {real}.", "evidence": c["title"] or b})
+            sig.append({"message": f"Trang nhắc tới thương hiệu “{b}” nhưng tên miền không phải {real}.", "evidence": c["title"] or b, "crit": "brand_impersonation", "s": 3, "src": "Nội dung trang (đọc trực tiếp)"})
         if c["external_form"]:
-            s = max(s, 0.5); sig.append({"message": "Biểu mẫu gửi dữ liệu sang tên miền khác.", "evidence": c["external_form"][0]})
+            s = max(s, 0.5); sig.append({"message": "Biểu mẫu gửi dữ liệu sang tên miền khác.", "evidence": c["external_form"][0], "crit": "sensitive_collection", "s": 3, "src": "Nội dung trang (đọc trực tiếp)"})
         if c["apk"]:
-            s = max(s, 0.7); sig.append({"message": "Trang mời tải file cài đặt .apk ngoài kho ứng dụng chính thức – thường chứa mã độc chiếm quyền điện thoại.", "evidence": ".apk"})
+            s = max(s, 0.7); sig.append({"message": "Trang mời tải file cài đặt .apk ngoài kho ứng dụng chính thức – thường chứa mã độc chiếm quyền điện thoại.", "evidence": ".apk", "crit": "content_conflict", "s": 3, "src": "Nội dung trang (đọc trực tiếp)"})
         codes = {h["code"] for h in c["rule_hits"]}
         if codes & {"prize", "investment", "job_scam", "fee_first", "pay_to_receive", "loan"}:
-            s = max(s, 0.45); sig.append({"message": "Nội dung trang có lời mời trúng thưởng / đầu tư / việc làm / vay kèm phí.", "evidence": "; ".join(h["evidence"] for h in c["rule_hits"][:3])})
+            s = max(s, 0.45); sig.append({"message": "Nội dung trang có lời mời trúng thưởng / đầu tư / việc làm / vay kèm phí.", "evidence": "; ".join(h["evidence"] for h in c["rule_hits"][:3]), "crit": "content_conflict", "s": 2, "src": "Nội dung trang (đọc trực tiếp)"})
     else:
         info["Nội dung trang"] = "Không đọc được: " + (r.get("fetch_error") or "không phải trang HTML")
+    info["_official"] = official
+    info["_content_read"] = bool(c)
+    info["_age_ok"] = bool(age.get("ok"))
     if official:
         safe.append("Tên miền nằm trong danh sách tên miền chính thức đã biết.")
         s = min(s, 0.2)

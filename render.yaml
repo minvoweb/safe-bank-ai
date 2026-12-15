@@ -20,6 +20,8 @@ services:
         value: "0"
       - key: ALLOWED_ORIGINS
         value: "*"
+      - key: GOOGLE_SAFE_BROWSING_KEY   # (tùy chọn) danh tiếng website
+        sync: false
       - key: ADMIN_KEY   # mật khẩu trang Quản trị (tải tài liệu, huấn luyện lại)
         sync: false
       - key: SUPABASE_URL

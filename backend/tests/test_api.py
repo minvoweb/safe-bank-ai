@@ -35,8 +35,10 @@ def test_safe_messages_low():
 
 
 def test_url_only():
-    assert c.post("/api/scam-check", json={"url": "https://vietcombank.com.vn"}).json()["level_code"] == "low"
-    assert c.post("/api/scam-check", json={"url": "http://192.168.10.5/vcb/otp"}).json()["level_code"] == "high"
+    r = c.post("/api/scam-check", json={"url": "https://vietcombank.com.vn"}).json()
+    assert r["level_code"] != "high" and r["verification"]["ownership"]["status"] == "verified"
+    r = c.post("/api/scam-check", json={"url": "http://192.168.10.5/vcb/otp"}).json()
+    assert r["level_code"] != "low" and r["risk"]["object"] == "website"  # chỉ có link → chấm theo bảng Website
 
 
 def test_empty_rejected():

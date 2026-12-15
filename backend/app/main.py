@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from . import chat as chatbot
-from . import db, image_check, knowledge, lookup, reports, speech, statement
+from . import db, image_check, knowledge, lookup, reports, risk_engine, speech, statement
 from .analyzers import analyze_call, analyze_message, analyze_transaction, models
 from .train import MODEL_DIR
 
@@ -83,7 +83,11 @@ def with_kb(r: dict, domain, query: str = "") -> dict:
 def scam_check(body: MessageIn):
     if not body.text.strip() and not (body.url or "").strip():
         raise HTTPException(400, "Vui lòng nhập tin nhắn hoặc đường link.")
-    r = analyze_message(body.text, body.url, use_llm=True)
+    if not body.text.strip():  # chỉ có đường link → kiểm tra như một website (bảng D)
+        r = lookup.check_website(body.url or "")
+        r["module"] = "scam_checker"
+    else:
+        r = analyze_message(body.text, body.url, use_llm=True)
     db.log_scan("scam_checker", r["level_code"], r["score"], body.text or body.url or "")
     return with_kb(r, ["message", "link"], body.text or body.url or "")
 
@@ -205,6 +209,11 @@ def bill_check_api(file: UploadFile = File(...)):
     return with_kb(r, "image", "hóa đơn chuyển khoản bill giả chỉnh sửa")
 
 
+def _num(v: str) -> float | None:
+    v = (v or "").replace(".", "").replace(",", "").replace("đ", "").replace(" ", "").strip()
+    return float(v) if v.isdigit() else None
+
+
 class WebsiteIn(BaseModel):
     url: str = Field(..., min_length=3, max_length=500)
 
@@ -219,6 +228,8 @@ class AccountIn(BaseModel):
     bank: str = Field("", max_length=60)
     expected_name: str = Field("", max_length=120)
     shown_name: str = Field("", max_length=120)
+    note: str = Field("", max_length=300)  # lý do / nội dung chuyển khoản
+    amount: float | None = Field(None, ge=0)
 
 
 class SocialIn(BaseModel):
@@ -226,6 +237,7 @@ class SocialIn(BaseModel):
     page_name: str = Field("", max_length=150)
     content: str = Field("", max_length=6000)
     beneficiary: str = Field("", max_length=150)
+    official_site: str = Field("", max_length=200)
 
 
 class EmailIn(BaseModel):
@@ -262,17 +274,18 @@ def check_phone(body: PhoneIn):
 
 @app.post("/api/check/account")
 def check_account(body: AccountIn):
-    r = lookup.check_account(body.account, body.bank, body.expected_name, body.shown_name)
+    r = lookup.check_account(body.account, body.bank, body.expected_name, body.shown_name, body.note, body.amount)
     db.log_scan("account_check", r["level_code"], r["score"], body.account[:3] + "***")
     return with_kb(r, "account", "số tài khoản người thụ hưởng " + body.expected_name)
 
 
 @app.post("/api/check/qr")
-def check_qr(file: UploadFile | None = File(None), text: str = Form(""), expected_name: str = Form("")):
+def check_qr(file: UploadFile | None = File(None), text: str = Form(""), expected_name: str = Form(""),
+             expected_amount: str = Form(""), purpose: str = Form("")):
     if not file and not text.strip():
         raise HTTPException(400, "Hãy tải ảnh mã QR hoặc dán nội dung mã.")
     try:
-        r = lookup.check_qr(_read_upload(file, 10) if file else None, text, expected_name)
+        r = lookup.check_qr(_read_upload(file, 10) if file else None, text, expected_name, _num(expected_amount), purpose[:200])
     except ValueError as e:
         raise HTTPException(400, str(e))
     db.log_scan("qr_check", r["level_code"], r["score"], "[QR]")
@@ -281,14 +294,14 @@ def check_qr(file: UploadFile | None = File(None), text: str = Form(""), expecte
 
 @app.post("/api/check/social")
 def check_social(body: SocialIn):
-    r = lookup.check_social(body.link, body.page_name, body.content, body.beneficiary)
+    r = lookup.check_social(body.link, body.page_name, body.content, body.beneficiary, official_site=body.official_site)
     db.log_scan("social_check", r["level_code"], r["score"], body.link[:40])
     return with_kb(r, "social", body.page_name + " " + body.content + " " + body.link)
 
 
 @app.post("/api/check/social-image")
 async def check_social_image(file: UploadFile = File(...), link: str = Form(""), page_name: str = Form(""),
-                             content: str = Form(""), beneficiary: str = Form("")):
+                             content: str = Form(""), beneficiary: str = Form(""), official_site: str = Form("")):
     """Ảnh chụp màn hình trang mạng xã hội → đọc chữ → phân tích như nội dung trang."""
     raw = await file.read()
     if len(raw) > 10 * 1024 * 1024:
@@ -297,7 +310,8 @@ async def check_social_image(file: UploadFile = File(...), link: str = Form(""),
         text, reader = statement.image_to_text(raw, file.content_type or "image/png")
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, f"Không đọc được chữ trong ảnh: {e}")
-    r = lookup.check_social(link or "facebook.com/khong-ro", page_name, content[:6000], beneficiary, fetch=bool(link), image_text=text[:6000])
+    r = lookup.check_social(link or "facebook.com/khong-ro", page_name, content[:6000], beneficiary, fetch=bool(link), image_text=text[:6000],
+                           official_site=official_site[:200])
     r["image_text"] = text[:3000]
     r["image_reader"] = reader
     db.log_scan("social_check", r["level_code"], r["score"], (link or "anh")[:40])
@@ -309,6 +323,51 @@ def check_email(body: EmailIn):
     r = lookup.check_email(body.sender, body.subject, body.body)
     db.log_scan("email_check", r["level_code"], r["score"], body.sender[:40])
     return with_kb(r, ["message", "link"], body.subject + " " + body.body)
+
+
+@app.post("/api/check/email-raw")
+async def check_email_raw(file: UploadFile | None = File(None), raw: str = Form("")):
+    """Header gốc (dán) hoặc file .eml → SPF / DKIM / DMARC + người gửi + link + nội dung."""
+    data = await file.read() if file else raw.encode("utf-8", "ignore")
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(413, "File thư tối đa 5MB")
+    if not data.strip() or b":" not in data[:2000]:
+        raise HTTPException(400, "Hãy dán header gốc của thư (Gmail: ⋮ → Hiển thị bản gốc) hoặc tải file .eml.")
+    try:
+        r = lookup.check_email("", raw=data)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    db.log_scan("email_check", r["level_code"], r["score"], (r.get("info", {}).get("Người gửi") or "")[:40])
+    return with_kb(r, ["message", "link"], str(r.get("info", {}).get("Tiêu đề", "")))
+
+
+@app.post("/api/ocr")
+async def ocr_image(file: UploadFile = File(...)):
+    """Ảnh chụp màn hình (tải lên / dán Ctrl+V / kéo thả) → chữ trong ảnh, để công cụ phân tích tiếp."""
+    raw = await file.read()
+    if len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(413, "Ảnh tối đa 10MB")
+    try:
+        text, reader = statement.image_to_text(raw, file.content_type or "image/png")
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, f"Không đọc được chữ trong ảnh: {e}")
+    if not text.strip():
+        raise HTTPException(400, "Không thấy chữ trong ảnh. Hãy chụp rõ hơn.")
+    return {"text": text[:8000], "reader": reader}
+
+
+@app.get("/api/risk/config")
+def risk_config():
+    """Bộ trọng số đang dùng (cho trang SAFE Risk Calculator)."""
+    return risk_engine.config()
+
+
+@app.get("/api/evidence/{eid}")
+def get_evidence(eid: str):
+    ev = risk_engine.get_evidence(eid[:20])
+    if not ev:
+        raise HTTPException(404, "Không tìm thấy bản ghi bằng chứng (máy chủ miễn phí có thể đã khởi động lại).")
+    return ev
 
 
 @app.post("/api/reports")

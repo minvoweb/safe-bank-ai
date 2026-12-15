@@ -23,7 +23,29 @@ export type RiskResult = {
   labels?: string[];
   knowledge?: KnowledgeHit[];
   intent?: Intent | null;
+  legacy_score?: number;
+  risk?: RiskBlock;
+  verification?: Verification | null;
+  confidence?: Confidence;
+  evidence?: { id: string; checked_at: string; items: EvidenceItem[] };
+  limits?: string[];
+  report_history?: { time?: string; category?: string; content?: string; evidence?: string }[];
 };
+
+export type RiskRow = {
+  id: string; label: string; weight: number; s: number | null; s_label: string; points: number | null;
+  evidence: string[]; notes: string[]; sources: string[];
+};
+export type RiskBlock = {
+  object: string; object_title: string; weights_origin: string; formula: string; score: number; score_max: number;
+  coverage: number; rows: RiskRow[]; level: string; level_code: "low" | "medium" | "high"; band: string;
+  insufficient_data: boolean; emergency: string[]; note: string;
+};
+export type VStatus = "verified" | "unverified" | "suspicious" | "unknown";
+export type Dim = { status: VStatus; label: string; note: string };
+export type Verification = { valid: Dim; ownership: Dim; safety: Dim; overall: { status: VStatus; label: string }; summary: string };
+export type Confidence = { level: string; score: number; reason: string; note: string };
+export type EvidenceItem = { criterion: string; s: number; finding: string; quote: string; source: string; tier: string; tier_label: string; updated_at: string };
 
 export type IntentMatch = {
   id: string; title: string; fit: number | null; complete: boolean; category: string;
@@ -82,7 +104,19 @@ export async function postForm<T>(path: string, form: FormData): Promise<T> {
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     const d = (data as { detail?: unknown }).detail;
-    throw new Error(typeof d === "string" ? d : "Không xử lý được file ghi âm.");
+    throw new Error(typeof d === "string" ? d : "Không xử lý được file đã gửi.");
   }
   return res.json() as Promise<T>;
+}
+
+export type RiskConfig = {
+  levels: { max: number; label: string; code: string; meaning: string }[];
+  objects: Record<string, { title: string; origin: string; criteria: { id: string; label: string; weight: number }[] }>;
+};
+
+/** Ảnh chụp màn hình → chữ (OCR / AI thị giác ở máy chủ). */
+export async function ocrImage(file: File): Promise<{ text: string; reader: string }> {
+  const fd = new FormData();
+  fd.append("file", file);
+  return postForm<{ text: string; reader: string }>("/api/ocr", fd);
 }

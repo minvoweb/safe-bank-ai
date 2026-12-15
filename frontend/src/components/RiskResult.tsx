@@ -1,5 +1,6 @@
 "use client";
 import type { Intent, KnowledgeHit, RiskResult } from "@/lib/api";
+import { ConfidenceBox, EmergencyBanner, EvidencePanel, LimitsBox, ReportHistory, ScoreTable, VerificationPanel } from "./RiskPanels";
 
 const STYLE = {
   low: { bar: "bg-emerald-500", badge: "bg-emerald-100 text-emerald-800 border-emerald-300", title: "Chưa thấy dấu hiệu rủi ro rõ ràng", icon: "✓" },
@@ -64,7 +65,7 @@ export function DbLayer({ db }: { db: NonNullable<RiskResult["db"]> }) {
 
 export default function RiskResultView({ result, extra, titles }: { result: RiskResult; extra?: React.ReactNode; titles?: Record<"low" | "medium" | "high", string> }) {
   const s = STYLE[result.level_code];
-  const pct = Math.round(result.score * 100);
+  const pct = result.risk ? Math.round(result.risk.score) : Math.round(result.score * 100);
   return (
     <div className="card overflow-hidden" data-testid="risk-result">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 p-6">
@@ -87,14 +88,18 @@ export default function RiskResultView({ result, extra, titles }: { result: Risk
           <div className="relative h-3 overflow-hidden rounded-full bg-gradient-to-r from-emerald-200 via-amber-200 to-red-200">
             <div className={`h-full rounded-full ${s.bar} transition-all duration-700`} style={{ width: `${Math.max(pct, 3)}%` }} />
           </div>
-          <div className="mt-1 flex justify-between text-xs text-slate-400">
-            <span>Rủi ro thấp</span>
-            <span>Cần xác minh</span>
-            <span>Rủi ro cao</span>
+          <div className="mt-1 grid grid-cols-4 text-[11px] text-slate-400">
+            <span>0–24 Thấp</span>
+            <span className="text-center">25–49 Trung bình</span>
+            <span className="text-center">50–74 Cao</span>
+            <span className="text-right">75–100 Rất cao</span>
           </div>
+          {result.risk && result.risk.score_max > result.risk.score && (
+            <p className="mt-1 text-xs text-slate-500">Khoảng điểm có thể: {Math.round(result.risk.score)}–{Math.round(result.risk.score_max)} (còn {100 - result.risk.coverage}% trọng số chưa xác định)</p>
+          )}
           {result.ml_probability !== undefined && (
             <p className="mt-3 text-xs text-slate-500">
-              Xác suất từ mô hình Machine Learning: <b>{Math.round(result.ml_probability * 100)}%</b>
+              AI Detection · Xác suất mô hình học máy (chỉ là một nguồn phụ, không quyết định điểm): <b>{Math.round(result.ml_probability * 100)}%</b>
               {result.rule_score !== undefined && (
                 <>
                   {" "}· Điểm từ bộ luật nhận diện dấu hiệu: <b>{Math.round(result.rule_score * 100)}%</b>
@@ -109,6 +114,10 @@ export default function RiskResultView({ result, extra, titles }: { result: Risk
           )}
         </div>
 
+        {!!result.risk?.emergency.length && <EmergencyBanner items={result.risk.emergency} />}
+        {result.verification && <VerificationPanel v={result.verification} />}
+        {result.risk && <ScoreTable r={result.risk} />}
+        {result.confidence && <ConfidenceBox c={result.confidence} />}
         {result.db && <DbLayer db={result.db} />}
         {result.info && Object.keys(result.info).some((k) => !k.startsWith("_")) && <InfoTable data={result.info} title="Thông tin nhận dạng" />}
 
@@ -175,6 +184,9 @@ export default function RiskResultView({ result, extra, titles }: { result: Risk
           </div>
         )}
 
+        {!!result.report_history?.length && <ReportHistory items={result.report_history} />}
+        <EvidencePanel result={result} />
+        {!!result.limits?.length && <LimitsBox items={result.limits} />}
         {!!result.knowledge?.length && <KnowledgePanel items={result.knowledge} />}
 
         <div className="rounded-2xl bg-navy p-5 text-white">

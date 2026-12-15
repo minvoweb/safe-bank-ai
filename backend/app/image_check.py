@@ -468,10 +468,10 @@ def analyze_image(raw: bytes, use_vision: bool = True) -> dict:
         if meta["camera"]:
             score -= 0.1
     else:
-        # Không có mô hình học sâu: dấu vết điểm ảnh là tín hiệu yếu → tối đa "Cần xác minh",
+        # Không có mô hình học sâu: dấu vết điểm ảnh là tín hiệu yếu → tối đa "Rủi ro trung bình",
         # trừ khi có từ 2 tín hiệu độc lập (vd nền nhiễu + AI thị giác).
         n_indep = len(pix["signals"]) + (1 if vis_add >= 0.25 else 0)
-        cap = 0.75 if (n_indep >= 2 and (pix["screen_noise"] or vis_add >= 0.25)) else 0.59
+        cap = 0.75 if (n_indep >= 2 and (pix["screen_noise"] or vis_add >= 0.25)) else 0.49
         score = min(0.2 + heuristic + vis_add, cap)
     if meta["strong_ai"]:
         score = max(score, 0.95)

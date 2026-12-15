@@ -1,6 +1,7 @@
 "use client";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { dropProps, usePastedImage } from "@/components/ImageDrop";
 import PageHeader, { EmptyResult, ErrorBox, Spinner } from "@/components/PageHeader";
 import RiskResultView, { InfoTable } from "@/components/RiskResult";
 import { postForm, type RiskResult } from "@/lib/api";
@@ -100,14 +101,21 @@ export default function ImageCheck() {
     setErr("");
   }
 
-  async function submit(e?: React.FormEvent, forceMode?: "ai" | "bill") {
+  function takeFile(f: File) {
+    setFile(f); setResult(null); setBill(null);
+    submit(undefined, f);
+  }
+  usePastedImage(takeFile);
+
+  async function submit(e?: React.FormEvent, f0?: File, forceMode?: "ai" | "bill") {
     e?.preventDefault();
-    if (!file) return;
+    const file2 = f0 ?? file;
+    if (!file2) return;
     const m = forceMode ?? mode;
     setErr("");
     setLoading(true);
     const fd = new FormData();
-    fd.append("file", file, file.name);
+    fd.append("file", file2, file2.name);
     try {
       if (m === "bill") setBill(await postForm<BillResult>("/api/bill-check", fd));
       else setResult(await postForm<ImageResult>("/api/image-check", fd));
@@ -139,7 +147,7 @@ export default function ImageCheck() {
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
         <form onSubmit={submit} className="card space-y-4 p-6">
-          <label className="flex min-h-[260px] cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-center transition hover:border-brand-500 hover:bg-brand-50">
+          <label {...dropProps(takeFile)} className="flex min-h-[260px] cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-center transition hover:border-brand-500 hover:bg-brand-50">
             {preview && file ? (
               <>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -150,7 +158,7 @@ export default function ImageCheck() {
               <>
                 <span className="text-4xl">🖼️</span>
                 <span className="font-semibold text-slate-800">Chọn ảnh cần kiểm tra</span>
-                <span className="text-xs text-slate-500">JPG, PNG, WEBP · tối đa 15MB</span>
+                <span className="text-xs text-slate-500">JPG, PNG, WEBP · tối đa 15MB · kéo thả hoặc sao chép ảnh rồi nhấn Ctrl+V để dán (tự kiểm tra luôn)</span>
               </>
             )}
             <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
@@ -261,7 +269,7 @@ export default function ImageCheck() {
                 {result.looks_like_document && (
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm">
                     <span>Ảnh giống <b>hóa đơn / ảnh chụp màn hình giao dịch</b>. Kiểm tra thêm số tiền, mã giao dịch, bố cục theo 10 tiêu chí?</span>
-                    <button type="button" className="btn-primary px-4 py-2 text-sm" onClick={() => { setMode("bill"); setResult(null); submit(undefined, "bill"); }}>
+                    <button type="button" className="btn-primary px-4 py-2 text-sm" onClick={() => { setMode("bill"); setResult(null); submit(undefined, undefined, "bill"); }}>
                       Kiểm tra như hóa đơn
                     </button>
                   </div>

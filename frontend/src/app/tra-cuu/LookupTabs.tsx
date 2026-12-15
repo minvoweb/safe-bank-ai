@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { EmptyResult, ErrorBox, Spinner } from "@/components/PageHeader";
+import ImageDrop from "@/components/ImageDrop";
 import RiskResultView from "@/components/RiskResult";
 import { postForm, postJSON, type RiskResult } from "@/lib/api";
 
@@ -15,6 +16,29 @@ const TABS = [
   { id: "email", label: "✉️ Email" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
+
+const RE_PHONE = /(?:\+?84|0)[\s.-]?\d{2,3}[\s.-]?\d{3}[\s.-]?\d{3,4}|\b1[89]00[\s.]?\d{4,6}\b/;
+const RE_URL = /https?:\/\/[^\s"'<>]+|\b(?:[a-z0-9-]+\.)+(?:com|vn|net|org|xyz|top|vip|info|online|site|shop|club|cc|me|io|link)(?:\/[^\s"'<>]*)?/i;
+const RE_MAIL = /[\w.+-]+@(?:[\w-]+\.)+[\w-]+/;
+
+/** Tìm số tài khoản: dãy 6–19 chữ số (cho phép dấu cách) không phải số điện thoại. */
+function findAccount(t: string) {
+  const runs = (t.match(/\d[\d ]{4,24}\d/g) || []).map((x) => x.replace(/\s/g, "")).filter((x) => x.length >= 6 && x.length <= 19);
+  return runs.find((x) => !/^0[35789]\d{8}$/.test(x)) || runs[0] || "";
+}
+
+const SAMPLE_EML = `Return-Path: <bounce@mailer-xyz.ru>
+Authentication-Results: mx.google.com;
+       spf=fail smtp.mailfrom=bounce@mailer-xyz.ru;
+       dkim=none;
+       dmarc=fail (p=REJECT) header.from=vietcombank.com.vn
+Received: from mailer-xyz.ru (unknown [1.2.3.4]) by mx.google.com
+From: "Vietcombank" <no-reply@vietcombank.com.vn>
+Reply-To: hotro.vcb@gmail.com
+Subject: Tai khoan cua quy khach bi tam khoa
+Content-Type: text/html; charset=utf-8
+
+<p>Tài khoản của quý khách bị tạm khóa. Vui lòng đăng nhập và nhập mã OTP tại <a href="http://vcb-xacthuc.xyz/login">https://vietcombank.com.vn</a> trong 24h.</p>`;
 
 const QR_SAMPLES = [
   ["qr-hop-le-mau.png", "QR cửa hàng hợp lệ"],
@@ -35,10 +59,15 @@ export default function LookupTabs() {
   const [phoneCtx, setPhoneCtx] = useState("");
   const [site, setSite] = useState("");
   const [shot, setShot] = useState<File | null>(null);
-  const [acc, setAcc] = useState({ account: "", bank: "", expected_name: "", shown_name: "" });
+  const [acc, setAcc] = useState({ account: "", bank: "", expected_name: "", shown_name: "", note: "" });
   const [qrFile, setQrFile] = useState<File | null>(null);
   const [qrText, setQrText] = useState("");
   const [qrName, setQrName] = useState("");
+  const [qrAmount, setQrAmount] = useState("");
+  const [officialSite, setOfficialSite] = useState("");
+  const [mailMode, setMailMode] = useState<"raw" | "fields">("raw");
+  const [rawMail, setRawMail] = useState("");
+  const [eml, setEml] = useState<File | null>(null);
   const [social, setSocial] = useState("");
   const [page, setPage] = useState({ page_name: "", content: "", beneficiary: "" });
   const [mail, setMail] = useState({ sender: "", subject: "", body: "" });
@@ -68,14 +97,22 @@ export default function LookupTabs() {
     if (tab === "phone") run(() => postJSON("/api/check/phone", { phone, context: phoneCtx }));
     if (tab === "website") run(() => postJSON("/api/check/website", { url: site }));
     if (tab === "account") run(() => postJSON("/api/check/account", acc));
+    if (tab === "email" && mailMode === "raw") {
+      const fd = new FormData();
+      if (eml) fd.append("file", eml, eml.name);
+      else fd.append("raw", rawMail);
+      run(() => postForm("/api/check/email-raw", fd));
+      return;
+    }
     if (tab === "social") {
       if (shot) {
         const fd = new FormData();
         fd.append("file", shot, shot.name);
         fd.append("link", social);
         Object.entries(page).forEach(([k, v]) => fd.append(k, v));
+        fd.append("official_site", officialSite);
         run(() => postForm("/api/check/social-image", fd));
-      } else run(() => postJSON("/api/check/social", { link: social, ...page }));
+      } else run(() => postJSON("/api/check/social", { link: social, ...page, official_site: officialSite }));
     }
     if (tab === "email") run(() => postJSON("/api/check/email", mail));
     if (tab === "qr") {
@@ -83,6 +120,7 @@ export default function LookupTabs() {
       if (qrFile) fd.append("file", qrFile, qrFile.name);
       else fd.append("text", qrText);
       fd.append("expected_name", qrName);
+      fd.append("expected_amount", qrAmount);
       run(() => postForm("/api/check/qr", fd));
     }
   }
@@ -121,6 +159,13 @@ export default function LookupTabs() {
                 <button type="button" className="chip" onClick={() => { setPhone("1900545413"); setPhoneCtx("Hiện số tổng đài, bảo tôi đọc mã OTP để hủy giao dịch lạ"); }}>Hiện số tổng đài nhưng xin OTP</button>
                 <button type="button" className="chip" onClick={() => { setPhone("0899123456"); setPhoneCtx("Xưng công an quận, bảo tôi chuyển tiền vào tài khoản tạm giữ"); }}>Số di động xưng công an</button>
               </div>
+              <ImageDrop ocr label="Hoặc dán / tải ảnh chụp màn hình cuộc gọi, tin nhắn" onText={(t) => {
+                const p = (t.match(RE_PHONE) || [""])[0].replace(/[\s.-]/g, "");
+                const ctx = t.slice(0, 3000);
+                if (p) setPhone(p);
+                setPhoneCtx(ctx);
+                if (p) run(() => postJSON("/api/check/phone", { phone: p, context: ctx }));
+              }} />
               <label className="block text-sm font-semibold text-slate-700">Người gọi nói gì? (tùy chọn, giúp đánh giá chính xác hơn)
                 <textarea className={`${input} mt-1 h-20`} value={phoneCtx} onChange={(e) => setPhoneCtx(e.target.value)} placeholder="VD: tự xưng nhân viên ngân hàng, yêu cầu đọc mã vừa gửi về máy" />
               </label>
@@ -143,22 +188,33 @@ export default function LookupTabs() {
               <label className="block text-sm font-semibold text-slate-700">Tên chủ tài khoản app ngân hàng hiển thị
                 <input className={`${input} mt-1`} value={acc.shown_name} onChange={(e) => setAcc({ ...acc, shown_name: e.target.value })} placeholder="Nhập STK vào app ngân hàng, dừng ở bước xác nhận để xem tên" />
               </label>
+              <label className="block text-sm font-semibold text-slate-700">Lý do / nội dung chuyển khoản (tùy chọn)
+                <input className={`${input} mt-1`} value={acc.note} onChange={(e) => setAcc({ ...acc, note: e.target.value })} placeholder="VD: nộp phí nhận thưởng, đặt cọc, trả tiền hàng" />
+              </label>
+              <ImageDrop ocr label="Hoặc dán / tải ảnh chụp (tin nhắn có STK, màn hình xác nhận chuyển khoản)" onText={(t) => {
+                const a = findAccount(t);
+                const next = { ...acc, account: a || acc.account, note: acc.note || t.slice(0, 300) };
+                setAcc(next);
+                if (next.account) run(() => postJSON("/api/check/account", next));
+              }} />
               <div className="flex flex-wrap gap-2">
-                <button type="button" className="chip" onClick={() => setAcc({ account: "0001112223334", bank: "MB Bank", expected_name: "", shown_name: "" })}>STK có trong danh sách mẫu</button>
-                <button type="button" className="chip" onClick={() => setAcc({ account: "123456789", bank: "", expected_name: "Công an quận 3", shown_name: "TRAN THI MAI" })}>“Công an” nhưng tên cá nhân</button>
-                <button type="button" className="chip" onClick={() => setAcc({ account: "123456789", bank: "", expected_name: "Nguyễn Văn An", shown_name: "NGUYEN VAN AN" })}>Tên khớp</button>
+                <button type="button" className="chip" onClick={() => setAcc({ account: "0001112223334", bank: "MB Bank", expected_name: "", shown_name: "", note: "" })}>STK có trong danh sách mẫu</button>
+                <button type="button" className="chip" onClick={() => setAcc({ account: "123456789", bank: "", expected_name: "Công an quận 3", shown_name: "TRAN THI MAI", note: "" })}>“Công an” nhưng tên cá nhân</button>
+                <button type="button" className="chip" onClick={() => setAcc({ account: "123456789", bank: "", expected_name: "Nguyễn Văn An", shown_name: "NGUYEN VAN AN", note: "" })}>Tên khớp</button>
               </div>
+              <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">Tra <b>tên thụ hưởng</b> chỉ làm được qua dịch vụ được ngân hàng/NAPAS cấp phép (bản demo chưa kết nối). Cách chắc chắn nhất: nhập STK vào app ngân hàng, dừng ở bước xác nhận để xem tên rồi điền vào ô trên.</p>
             </>
           )}
 
           {tab === "qr" && (
             <>
-              <label className="flex min-h-[160px] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-center hover:border-brand-500 hover:bg-brand-50">
-                <span className="text-3xl">🔳</span>
-                <span className="font-semibold text-slate-800">{qrFile ? qrFile.name : "Tải ảnh mã QR (chụp hoặc ảnh màn hình)"}</span>
-                <span className="text-xs text-slate-500">Hệ thống chỉ đọc mã, không thực hiện thanh toán</span>
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => { setQrFile(e.target.files?.[0] ?? null); setQrText(""); setResult(null); }} />
-              </label>
+              <ImageDrop label={qrFile ? `Ảnh mã QR: ${qrFile.name}` : "Tải / dán (Ctrl+V) / kéo thả ảnh mã QR"} hint="Hệ thống chỉ đọc mã, không thực hiện thanh toán. Dán ảnh là tự kiểm tra luôn."
+                onFile={(f) => {
+                  setQrFile(f); setQrText(""); setResult(null);
+                  const fd = new FormData();
+                  fd.append("file", f, f.name); fd.append("expected_name", qrName); fd.append("expected_amount", qrAmount);
+                  run(() => postForm("/api/check/qr", fd));
+                }} />
               <div className="flex flex-wrap gap-2">
                 {QR_SAMPLES.map(([f, l]) => <button key={f} type="button" className="chip" onClick={() => sampleQr(f)}>{l}</button>)}
               </div>
@@ -168,6 +224,9 @@ export default function LookupTabs() {
               <label className="block text-sm font-semibold text-slate-700">Bạn định trả tiền cho ai? (tùy chọn)
                 <input className={`${input} mt-1`} value={qrName} onChange={(e) => setQrName(e.target.value)} placeholder="VD: Cửa hàng mẫu" />
               </label>
+              <label className="block text-sm font-semibold text-slate-700">Số tiền bạn định trả (tùy chọn)
+                <input className={`${input} mt-1`} inputMode="numeric" value={qrAmount} onChange={(e) => setQrAmount(e.target.value)} placeholder="VD: 45000" />
+              </label>
             </>
           )}
 
@@ -176,19 +235,24 @@ export default function LookupTabs() {
               <label className="block text-sm font-semibold text-slate-700">Địa chỉ website cần kiểm tra
                 <input className={`${input} mt-1`} value={site} onChange={(e) => setSite(e.target.value)} placeholder="VD: vietcombank-xacthuc.top hoặc https://..." required />
               </label>
+              <ImageDrop ocr label="Hoặc dán / tải ảnh chụp có đường link" onText={(t) => {
+                const u = (t.match(RE_URL) || [""])[0];
+                if (u) { setSite(u); run(() => postJSON("/api/check/website", { url: u })); }
+                else setErr("Không thấy đường link nào trong ảnh.");
+              }} />
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="chip" onClick={() => setSite("vietcombank.com.vn")}>Website ngân hàng thật</button>
                 <button type="button" className="chip" onClick={() => setSite("vietcombank-xacthuc.top")}>Tên miền nhái ngân hàng</button>
               </div>
               <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">Hệ thống tra <b>ngày đăng ký tên miền</b> (RDAP; tên miền .vn dùng nhật ký chứng chỉ SSL công khai), <b>chứng chỉ SSL</b> (ai cấp, cấp khi nào),
-                <b> chuyển hướng</b> và <b>đọc nội dung trang</b>: có ô đòi OTP, mật khẩu, số thẻ không, có nhái thương hiệu ngân hàng không. Hệ thống chỉ đọc trang, không nhập gì vào trang.</p>
+                <b> chuyển hướng</b>, <b>danh tiếng</b> (Google Safe Browsing nếu có cấu hình khóa, danh sách phishing OpenPhish) và <b>đọc nội dung trang</b>: có ô đòi OTP, mật khẩu, số thẻ không, có nhái thương hiệu ngân hàng không. Hệ thống chỉ đọc trang, không nhập gì vào trang.</p>
             </>
           )}
 
           {tab === "social" && (
             <>
               <label className="block text-sm font-semibold text-slate-700">Link trang / tài khoản mạng xã hội
-                <input className={`${input} mt-1`} value={social} onChange={(e) => setSocial(e.target.value)} placeholder="VD: facebook.com/... , t.me/... , zalo.me/..." required />
+                <input className={`${input} mt-1`} value={social} onChange={(e) => setSocial(e.target.value)} placeholder="VD: facebook.com/... , t.me/... , zalo.me/..." required={!shot} />
               </label>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-sm font-semibold text-slate-700">Tên trang (tùy chọn)
@@ -198,17 +262,24 @@ export default function LookupTabs() {
                   <input className={`${input} mt-1`} value={page.beneficiary} onChange={(e) => setPage({ ...page, beneficiary: e.target.value })} placeholder="Tên chủ tài khoản trang yêu cầu chuyển" />
                 </label>
               </div>
+              <label className="block text-sm font-semibold text-slate-700">Website chính thức của tổ chức (tùy chọn, để đối chiếu link)
+                <input className={`${input} mt-1`} value={officialSite} onChange={(e) => setOfficialSite(e.target.value)} placeholder="VD: vietcombank.com.vn" />
+              </label>
               <label className="block text-sm font-semibold text-slate-700">Nội dung bài đăng / tin nhắn của trang (tùy chọn, nên có)
                 <textarea className={`${input} mt-1 h-24`} value={page.content} onChange={(e) => setPage({ ...page, content: e.target.value })}
                   placeholder="Dán vài bài đăng / tin nhắn của trang. Hệ thống cũng thử đọc phần công khai của trang, nhưng Facebook thường chặn." />
               </label>
-              <label className="flex cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-3 text-sm hover:border-brand-500">
-                <span className="text-2xl">🖼️</span>
-                <span className="flex-1"><b>{shot ? shot.name : "Hoặc tải ảnh chụp màn hình trang / bài đăng"}</b>
-                  <span className="block text-xs text-slate-500">Facebook thường chặn đọc khi chưa đăng nhập: ảnh chụp giúp AI đọc được nội dung</span></span>
-                {shot && <button type="button" className="text-xs text-red-600" onClick={(e) => { e.preventDefault(); setShot(null); }}>Bỏ ảnh</button>}
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => setShot(e.target.files?.[0] ?? null)} />
-              </label>
+              <ImageDrop label={shot ? `Ảnh trang: ${shot.name}` : "Hoặc tải / dán (Ctrl+V) / kéo thả ảnh chụp trang, bài đăng"}
+                hint="Facebook thường chặn đọc khi chưa đăng nhập: ảnh chụp giúp AI đọc được nội dung. Dán ảnh là tự kiểm tra luôn."
+                onFile={(f) => {
+                  setShot(f);
+                  const fd = new FormData();
+                  fd.append("file", f, f.name); fd.append("link", social);
+                  Object.entries(page).forEach(([k, v]) => fd.append(k, v));
+                  fd.append("official_site", officialSite);
+                  run(() => postForm("/api/check/social-image", fd));
+                }} />
+              {shot && <button type="button" className="text-xs text-red-600" onClick={() => setShot(null)}>Bỏ ảnh</button>}
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="chip" onClick={() => { setSocial("facebook.com/dautu.thongminh.vn"); setPage({ page_name: "Đầu tư thông minh", content: "Tham gia nhóm kín của chuyên gia, lãi 5% mỗi ngày. Nạp tối thiểu 2 triệu. Rút tiền trong 5 phút. Cam kết hoàn vốn 100%. Hôm qua anh Hùng lãi 30 triệu. Inbox để được hướng dẫn qua Telegram.", beneficiary: "" }); }}>Trang “đầu tư” nói toàn chuyện tiền</button>
                 <button type="button" className="chip" onClick={() => { setSocial("facebook.com/hotro.khachhang.nganhang24h"); setPage({ page_name: "", content: "", beneficiary: "" }); }}>Fanpage “hỗ trợ ngân hàng”</button>
@@ -221,21 +292,52 @@ export default function LookupTabs() {
 
           {tab === "email" && (
             <>
-              <label className="block text-sm font-semibold text-slate-700">Người gửi
-                <input className={`${input} mt-1`} value={mail.sender} onChange={(e) => setMail({ ...mail, sender: e.target.value })} placeholder="VD: Vietcombank <thongbao@...>" required />
-              </label>
-              <label className="block text-sm font-semibold text-slate-700">Tiêu đề
-                <input className={`${input} mt-1`} value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} />
-              </label>
-              <label className="block text-sm font-semibold text-slate-700">Nội dung
-                <textarea className={`${input} mt-1 h-28`} value={mail.body} onChange={(e) => setMail({ ...mail, body: e.target.value })} />
-              </label>
-              <button type="button" className="chip" onClick={() => setMail({ sender: "Vietcombank <thongbao.vcb@gmail.com>", subject: "Tài khoản của bạn sẽ bị khóa trong 24h", body: "Quý khách vui lòng xác thực thông tin ngay tại http://vcb-xacthuc.xyz/login để tránh bị khóa tài khoản." })}>Email giả danh ngân hàng</button>
+              <div className="flex gap-2 text-sm">
+                <button type="button" onClick={() => setMailMode("raw")} className={`rounded-lg px-3 py-1.5 font-semibold ${mailMode === "raw" ? "bg-navy text-white" : "bg-slate-100 text-slate-700"}`}>Header gốc / file .eml (chính xác nhất)</button>
+                <button type="button" onClick={() => setMailMode("fields")} className={`rounded-lg px-3 py-1.5 font-semibold ${mailMode === "fields" ? "bg-navy text-white" : "bg-slate-100 text-slate-700"}`}>Nhập tay / ảnh chụp</button>
+              </div>
+              {mailMode === "raw" ? (
+                <>
+                  <label className="block text-sm font-semibold text-slate-700">Dán header gốc (hoặc toàn bộ thư gốc)
+                    <textarea className={`${input} mt-1 h-40 font-mono text-xs`} value={rawMail} onChange={(e) => { setRawMail(e.target.value); setEml(null); }}
+                      placeholder={"Gmail: mở thư → ⋮ → Hiển thị bản gốc → Sao chép vào khay nhớ tạm\nOutlook: … → Xem → Xem chi tiết thư\n\nAuthentication-Results: ...\nFrom: ...\nSubject: ..."} />
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-3 text-sm hover:border-brand-500">
+                    <span className="text-2xl">📧</span>
+                    <span className="flex-1"><b>{eml ? eml.name : "Hoặc tải file .eml (Gmail: ⋮ → Tải thư xuống)"}</b>
+                      <span className="block text-xs text-slate-500">Có đủ thư gốc thì hệ thống tự kiểm thêm chữ ký DKIM</span></span>
+                    <input type="file" accept=".eml,message/rfc822,text/plain" className="hidden" onChange={(e) => { setEml(e.target.files?.[0] ?? null); }} />
+                  </label>
+                  <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">Hệ thống đọc kết quả <b>SPF / DKIM / DMARC</b> do máy chủ nhận thư ghi trong header, tra bản ghi SPF/DMARC qua DNS,
+                    so <b>From / Reply-To / Return-Path</b>, kiểm tra link (chữ hiển thị khác link thật) và nội dung. Không dán mật khẩu, mã OTP của bạn.</p>
+                  <button type="button" className="chip" onClick={() => { setEml(null); setRawMail(SAMPLE_EML); }}>Thư giả mạo mẫu (DMARC thất bại)</button>
+                </>
+              ) : (
+                <>
+                  <ImageDrop ocr label="Dán / tải ảnh chụp email" onText={(t) => {
+                    const m = (t.match(RE_MAIL) || [""])[0];
+                    const next = { sender: m || mail.sender || "(không rõ)", subject: mail.subject, body: t.slice(0, 8000) };
+                    setMail(next);
+                    run(() => postJSON("/api/check/email", next));
+                  }} />
+                  <label className="block text-sm font-semibold text-slate-700">Người gửi
+                    <input className={`${input} mt-1`} value={mail.sender} onChange={(e) => setMail({ ...mail, sender: e.target.value })} placeholder="VD: Vietcombank <thongbao@...>" required />
+                  </label>
+                  <label className="block text-sm font-semibold text-slate-700">Tiêu đề
+                    <input className={`${input} mt-1`} value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} />
+                  </label>
+                  <label className="block text-sm font-semibold text-slate-700">Nội dung
+                    <textarea className={`${input} mt-1 h-28`} value={mail.body} onChange={(e) => setMail({ ...mail, body: e.target.value })} />
+                  </label>
+                  <button type="button" className="chip" onClick={() => setMail({ sender: "Vietcombank <thongbao.vcb@gmail.com>", subject: "Tài khoản của bạn sẽ bị khóa trong 24h", body: "Quý khách vui lòng xác thực thông tin ngay tại http://vcb-xacthuc.xyz/login để tránh bị khóa tài khoản." })}>Email giả danh ngân hàng</button>
+                  <p className="text-xs text-slate-500">Chỉ nhập tay thì không kiểm được SPF/DKIM/DMARC của thư cụ thể (địa chỉ người gửi có thể bị giả mạo).</p>
+                </>
+              )}
             </>
           )}
 
           {err && <ErrorBox msg={err} />}
-          <button className="btn-primary w-full" disabled={loading || (tab === "qr" && !qrFile && !qrText.trim())}>
+          <button className="btn-primary w-full" disabled={loading || (tab === "qr" && !qrFile && !qrText.trim()) || (tab === "email" && mailMode === "raw" && !eml && !rawMail.trim())}>
             {loading && <Spinner />} {loading ? "Đang tra cứu..." : "Kiểm tra"}
           </button>
           <p className="rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
@@ -259,7 +361,7 @@ export default function LookupTabs() {
 }
 
 type SocialExtra = RiskResult & {
-  points: number; breakdown: { group: string; points: number; evidence: string }[]; limits: string[];
+  points: number; breakdown: { group: string; points: number; evidence: string }[]; transparency_guide?: string[];
   topic_profile?: { sentences: number; money_sentences: number; money_ratio: number; topics: { topic: string; count: number; example: string }[] } | null;
   image_text?: string; image_reader?: string;
 };
@@ -295,25 +397,22 @@ function SocialPanel({ r }: { r: SocialExtra }) {
           <p className="mt-2 whitespace-pre-wrap text-slate-600">{r.image_text}</p>
         </details>
       )}
-      <div>
-        <h3 className="mb-2 text-sm font-bold text-slate-900">Điểm sàng lọc Fanpage: {r.points}/100</h3>
-        {r.breakdown.length ? (
+      {!!r.transparency_guide?.length && (
+        <div className="rounded-xl border border-brand-200 bg-brand-50/50 p-3 text-sm">
+          <h3 className="font-bold text-navy">Tự xác minh chủ sở hữu Trang (Facebook không có API công khai cho việc này)</h3>
+          <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-xs text-slate-700">{r.transparency_guide.map((x) => <li key={x}>{x}</li>)}</ol>
+        </div>
+      )}
+      {r.breakdown.length > 0 && (
+        <div>
+          <h3 className="mb-2 text-sm font-bold text-slate-900">Nhóm dấu hiệu theo hồ sơ nhận diện Fanpage (G1–G6)</h3>
           <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm">
             {r.breakdown.map((b) => (
-              <li key={b.group} className="flex justify-between gap-3 px-3 py-2">
-                <span>{b.group}{b.evidence && <span className="block text-xs text-slate-500">{b.evidence}</span>}</span>
-                <b className="shrink-0 text-slate-800">+{b.points}</b>
-              </li>
+              <li key={b.group} className="px-3 py-2">{b.group}{b.evidence && <span className="block text-xs text-slate-500">{b.evidence}</span>}</li>
             ))}
           </ul>
-        ) : (
-          <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">Chưa thấy tín hiệu nào trong 6 nhóm G1–G6.</p>
-        )}
-      </div>
-      <div className="rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
-        <b>Độ tin cậy và giới hạn:</b>
-        <ul className="mt-1 list-disc pl-4">{r.limits.map((l) => <li key={l}>{l}</li>)}</ul>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

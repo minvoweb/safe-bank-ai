@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import PageHeader, { EmptyResult, ErrorBox, Spinner } from "@/components/PageHeader";
+import ImageDrop from "@/components/ImageDrop";
 import RiskResultView, { RiskBadge } from "@/components/RiskResult";
 import { postJSON, type RiskResult } from "@/lib/api";
 
@@ -31,12 +32,12 @@ export default function ScamCheckerPage() {
   const [err, setErr] = useState("");
   const [result, setResult] = useState<RiskResult | null>(null);
 
-  async function submit(e?: React.FormEvent) {
+  async function submit(e?: React.FormEvent, override?: string) {
     e?.preventDefault();
     setErr("");
     setLoading(true);
     try {
-      setResult(await postJSON<RiskResult>("/api/scam-check", { text, url: url || null }));
+      setResult(await postJSON<RiskResult>("/api/scam-check", { text: override ?? text, url: url || null }));
     } catch (e) {
       setErr((e as Error).message);
       setResult(null);
@@ -50,7 +51,7 @@ export default function ScamCheckerPage() {
       <PageHeader
         tag="Chức năng 1"
         title="AI Scam Checker"
-        desc="Dán tin nhắn SMS, Zalo, Messenger hoặc đường link đáng ngờ. AI (NLP + Machine Learning) sẽ phân tích và chỉ ra dấu hiệu lừa đảo."
+        desc="Dán tin nhắn SMS, Zalo, Messenger, đường link hoặc ảnh chụp màn hình. Hệ thống phân tích theo kịch bản như với cuộc gọi: ai nhắn, yêu cầu gì, hứa gì, có thúc ép không, đối chiếu thư viện 20 kịch bản lừa đảo, rồi Risk Engine chấm điểm 0–100 theo trọng số công khai."
       />
       <div className="grid gap-6 lg:grid-cols-2">
         <form onSubmit={submit} className="card space-y-4 p-6">
@@ -64,6 +65,9 @@ export default function ScamCheckerPage() {
               maxLength={5000}
             />
           </label>
+          <ImageDrop ocr label="Hoặc dán (Ctrl+V) / kéo thả / tải ảnh chụp tin nhắn"
+            hint="Chụp màn hình tin nhắn, sao chép ảnh rồi nhấn Ctrl+V ở trang này: hệ thống đọc chữ và phân tích luôn."
+            onText={(t) => { setText(t); setUrl(""); submit(undefined, t); }} />
           <label className="block">
             <span className="mb-2 block font-semibold text-slate-800">
               Đường link <span className="font-normal text-slate-400">(tùy chọn)</span>
