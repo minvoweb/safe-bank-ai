@@ -209,9 +209,9 @@ def check_phone(phone: str, context: str = ""):
         it = intent.rule_intent(context)
         if it and it["matches"] and it["score"] >= 0.6:
             m0 = it["matches"][0]
-            scen = [f"{m0['id']} – {m0['title']}"] + list(scen)
+            scen = [m0['title']] + list(scen)
             if rk.s_of("urgent_transfer") and m0.get("complete"):
-                rk.hit("urgent_transfer", 3, f"Lời kể khớp kịch bản {m0['id']} – {m0['title']}.", "; ".join(it["evidence"][:1]), source=src)
+                rk.hit("urgent_transfer", 3, f"Lời kể khớp kịch bản “{m0['title']}”.", "; ".join(it["evidence"][:1]), source=src)
         if scen:
             other.append({"message": "Nội dung bạn kể khớp kịch bản: " + "; ".join(scen[:2]), "evidence": context[:120]})
     else:
@@ -759,7 +759,7 @@ def check_social(link: str, page_name: str = "", content: str = "", beneficiary:
     it = intent.rule_intent(content) if content.strip() else None
     if it and it["matches"] and it["score"] >= 0.6:
         m0 = it["matches"][0]
-        scen.append(f"{m0['id']} – {m0['title']}")
+        scen.append(m0['title'])
         floor = max(floor, it["score"])
         signals.append({"message": "Phân tích ý đồ: " + it["reasoning"], "evidence": "; ".join(it["evidence"][:2])})
     if profile and profile["sentences"] >= 4 and profile["money_ratio"] >= 0.4:

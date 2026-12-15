@@ -272,14 +272,22 @@ def chat(message: str, history: list[dict] | None = None) -> dict:
                 "Nếu đã lỡ đưa cho người khác, hãy đổi mật khẩu / khóa thẻ trong app ngân hàng ngay.\n\n")
     engine = "rules"
     if GROQ_API_KEY:
-        ctx = {"ket_qua_cong_cu": tools, "danh_gia_tinh_huong": risk, "khan_cap": emergency, "DANH_BA_CHINH_THUC": HOTLINES,
-               "kien_thuc": [{"tai_lieu": h["title"], "muc": h["heading"], "noi_dung": h["text"]} for h in hits]
+        # Ngữ cảnh gọn (gói Groq miễn phí giới hạn số token mỗi phút): bỏ chi tiết thư viện kịch bản, cắt kiến thức.
+        slim = None
+        if risk:
+            it = risk.get("intent") or {}
+            m0 = (it.get("matches") or [{}])[0]
+            slim = {k: v for k, v in risk.items() if k != "intent"}
+            slim["phan_tich_y_do"] = {"nhan_dinh": it.get("assessment") or it.get("reasoning", "")[:400],
+                                      "cac_buoc_thuong_gap": (m0.get("stages") or [])[:4], "cach_xu_ly": (m0.get("handling") or [])[:4]}
+        ctx = {"ket_qua_cong_cu": tools, "danh_gia_tinh_huong": slim, "khan_cap": emergency, "DANH_BA_CHINH_THUC": HOTLINES,
+               "kien_thuc": [{"tai_lieu": h["title"], "muc": h["heading"], "noi_dung": h["text"][:700]} for h in hits[:3]]
                + [{"tai_lieu": "Kho kiến thức nhanh", "muc": k["title"], "noi_dung": k["answer"], "buoc_xu_ly": k.get("steps", [])} for k in kb[:1]]}
         try:
             reply, engine = _groq_reply(history, text, json.dumps(ctx, ensure_ascii=False))
             engine = f"Groq {engine}"
         except Exception as e:
-            print("Chatbot Groq lỗi, dùng chế độ dự phòng:", e)
+            print("Chatbot Groq lỗi, dùng chế độ dự phòng:", str(e)[:300])
             reply = _rule_reply(text, risk, tools, kb, sensitive, hits, emergency)
     else:
         reply = _rule_reply(text, risk, tools, kb, sensitive, hits, emergency)
