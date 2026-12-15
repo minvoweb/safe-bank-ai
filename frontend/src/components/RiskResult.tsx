@@ -1,5 +1,5 @@
 "use client";
-import type { RiskResult } from "@/lib/api";
+import type { KnowledgeHit, RiskResult } from "@/lib/api";
 
 const STYLE = {
   low: { bar: "bg-emerald-500", badge: "bg-emerald-100 text-emerald-800 border-emerald-300", title: "Chưa thấy dấu hiệu rủi ro rõ ràng", icon: "✓" },
@@ -25,6 +25,24 @@ export function InfoTable({ data, title }: { data: Record<string, unknown>; titl
           </div>
         ))}
       </dl>
+    </div>
+  );
+}
+
+export function KnowledgePanel({ items }: { items: KnowledgeHit[] }) {
+  if (!items.length) return null;
+  return (
+    <div>
+      <h3 className="mb-2 font-bold text-slate-900">📚 Kiến thức liên quan (Knowledge Base)</h3>
+      <div className="space-y-2">
+        {items.map((k, i) => (
+          <details key={i} className="rounded-xl border border-brand-100 bg-brand-50/50 p-3 text-sm">
+            <summary className="cursor-pointer font-semibold text-brand-800">{k.title}</summary>
+            <p className="mt-2 whitespace-pre-line text-slate-700">{k.text}</p>
+            <p className="mt-1 text-xs text-slate-400">Nguồn: {k.source}</p>
+          </details>
+        ))}
+      </div>
     </div>
   );
 }
@@ -94,6 +112,19 @@ export default function RiskResultView({ result, extra, titles }: { result: Risk
         {result.db && <DbLayer db={result.db} />}
         {result.info && Object.keys(result.info).some((k) => !k.startsWith("_")) && <InfoTable data={result.info} title="Thông tin nhận dạng" />}
 
+        {(!!result.scenarios?.length || !!result.labels?.length) && (
+          <div className="rounded-xl border border-slate-200 p-3 text-sm">
+            {!!result.scenarios?.length && (
+              <p><span className="font-semibold text-slate-700">Khớp kịch bản: </span>{result.scenarios.join(" · ")}</p>
+            )}
+            {!!result.labels?.length && (
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {result.labels.map((l) => <span key={l} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{l}</span>)}
+              </div>
+            )}
+          </div>
+        )}
+
         {extra}
 
         <div>
@@ -141,6 +172,8 @@ export default function RiskResultView({ result, extra, titles }: { result: Risk
             </div>
           </div>
         )}
+
+        {!!result.knowledge?.length && <KnowledgePanel items={result.knowledge} />}
 
         <div className="rounded-2xl bg-navy p-5 text-white">
           <h3 className="mb-3 font-bold">Đề xuất xử lý</h3>

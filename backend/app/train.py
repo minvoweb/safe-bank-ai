@@ -51,6 +51,8 @@ def _maybe_merge(df: pd.DataFrame, name: str) -> pd.DataFrame:
     if os.path.exists(p):
         real = pd.read_csv(p)
         print(f"  + Gộp thêm {len(real)} dòng dữ liệu từ {name}")
+        if "source" in df.columns and "source" not in real.columns:
+            real["source"] = "real"
         return pd.concat([df, real[df.columns]], ignore_index=True)
     return df
 
@@ -77,6 +79,31 @@ def text_pipeline() -> Pipeline:
     ])
 
 
+def _with_kb_examples(df: pd.DataFrame, kind: str) -> pd.DataFrame:
+    """Thêm các tin nhắn / cuộc gọi mẫu trích từ Knowledge Base (tài liệu người dùng bổ sung) làm dữ liệu lừa đảo."""
+    import random as _r
+    from .data_gen import stt_noise
+    from .knowledge import load_examples
+    ex = load_examples(kind)
+    if not ex:
+        return df
+    rng = _r.Random(1)
+    rows = []
+    for t in ex:
+        variants = [t] + ([stt_noise(t, rng) for _ in range(3)] if kind == "call" else [t.lower(), t])
+        rows += [{"text": v, "label": 1, **({"source": "knowledge_base"} if "source" in df.columns else {})} for v in variants]
+    print(f"  + Thêm {len(rows)} mẫu từ Knowledge Base ({len(ex)} câu gốc)")
+    return pd.concat([df, pd.DataFrame(rows)], ignore_index=True)
+
+
+def dataset_stats(df: pd.DataFrame) -> dict:
+    st = {"total": int(len(df)), "scam": int(df["label"].sum()), "legit": int((df["label"] == 0).sum()),
+          "avg_words": round(float(df["text"].str.split().str.len().mean()), 1)}
+    if "source" in df.columns:
+        st["by_source"] = {k: int(v) for k, v in df["source"].value_counts().items()}
+    return st
+
+
 def train_text(df: pd.DataFrame, name: str):
     Xtr, Xte, ytr, yte = train_test_split(df["text"], df["label"], test_size=0.2, random_state=0, stratify=df["label"])
     pipe = text_pipeline().fit(Xtr, ytr)
@@ -92,10 +119,14 @@ def main():
     report = {"trained_at": datetime.now().isoformat(timespec="seconds"), "note": "Dữ liệu giả lập (synthetic) – chỉ phục vụ demo"}
 
     print("1) Mô hình tin nhắn (AI Scam Checker)...")
-    report["sms"] = train_text(_maybe_merge(gen_sms_dataset(), "sms_real.csv"), "sms_model")
+    sdf = _with_kb_examples(_maybe_merge(gen_sms_dataset(), "sms_real.csv"), "sms")
+    report["sms"] = train_text(sdf, "sms_model")
+    report["sms"]["data"] = dataset_stats(sdf)
 
     print("2) Mô hình cuộc gọi (Trust Check)...")
-    report["call"] = train_text(_maybe_merge(gen_call_dataset(), "calls_real.csv"), "call_model")
+    cdf = _with_kb_examples(_maybe_merge(gen_call_dataset(), "calls_real.csv"), "call")
+    report["call"] = train_text(cdf, "call_model")
+    report["call"]["data"] = dataset_stats(cdf)
 
     print("3) Mô hình đường link...")
     udf = _maybe_merge(gen_url_dataset(), "urls_real.csv")
@@ -121,10 +152,17 @@ def main():
     iso = IsolationForest(n_estimators=200, contamination=0.05, random_state=0).fit(Xtr[ytr == 0])
     joblib.dump({"clf": clf, "iso": iso}, os.path.join(MODEL_DIR, "tx_model.joblib"))
 
+    print("5) Đánh giá trên bộ kiểm thử thực tế (câu chữ tự viết, không dùng để huấn luyện)...")
+    from .evaluate import evaluate_realistic
+    report["realistic"] = evaluate_realistic()
+
     with open(os.path.join(MODEL_DIR, "metrics.json"), "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
     for k in ["sms", "call", "url", "transaction"]:
         print(f"   {k:12s} acc={report[k]['accuracy']}  f1={report[k]['f1']}  auc={report[k]['roc_auc']}")
+    r = report["realistic"]
+    print(f"   bộ thực tế ({r['n']} câu): chỉ ML acc={r['ml_only']['accuracy']} recall={r['ml_only']['recall']}"
+          f" | hệ thống đầy đủ acc={r['system']['accuracy']} recall={r['system']['recall']}")
     print("Đã lưu mô hình vào", MODEL_DIR)
 
 

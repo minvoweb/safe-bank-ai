@@ -13,6 +13,7 @@ export const LINKS = [
   { href: "/bao-cao", label: "Báo cáo" },
   { href: "/game", label: "Game" },
   { href: "/about", label: "Cách hoạt động" },
+  { href: "/quan-tri", label: "Quản trị" },
 ];
 
 export function Logo() {

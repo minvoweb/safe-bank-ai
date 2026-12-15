@@ -7,12 +7,12 @@ from contextlib import asynccontextmanager
 
 import tempfile
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from . import chat as chatbot
-from . import db, image_check, lookup, reports, speech, statement
+from . import db, image_check, knowledge, lookup, reports, speech, statement
 from .analyzers import analyze_call, analyze_message, analyze_transaction, models
 from .train import MODEL_DIR
 
@@ -68,20 +68,31 @@ def health():
             "statement_image_reader": "groq" if statement.GROQ_API_KEY else "local-ocr"}
 
 
+def with_kb(r: dict, domain, query: str = "") -> dict:
+    """Gắn 1–2 đoạn kiến thức liên quan (Knowledge Base) theo đúng mảng của công cụ."""
+    q = " ".join([query[:600]] + [x.get("message", "") for x in r.get("signals", [])][:4] + r.get("scenarios", [])[:2])
+    try:
+        r["knowledge"] = knowledge.brief(knowledge.search(q, domain, k=2))
+    except Exception as e:  # Knowledge Base lỗi không làm hỏng kết quả kiểm tra
+        print("Knowledge Base lỗi:", e)
+        r["knowledge"] = []
+    return r
+
+
 @app.post("/api/scam-check")
 def scam_check(body: MessageIn):
     if not body.text.strip() and not (body.url or "").strip():
         raise HTTPException(400, "Vui lòng nhập tin nhắn hoặc đường link.")
     r = analyze_message(body.text, body.url)
     db.log_scan("scam_checker", r["level_code"], r["score"], body.text or body.url or "")
-    return r
+    return with_kb(r, ["message", "link"], body.text or body.url or "")
 
 
 @app.post("/api/trust-check")
 def trust_check(body: CallIn):
     r = analyze_call(body.transcript, body.caller)
     db.log_scan("trust_check", r["level_code"], r["score"], body.transcript)
-    return r
+    return with_kb(r, ["call", "phone"], body.transcript)
 
 
 MAX_UPLOAD_MB = 25
@@ -116,8 +127,9 @@ def trust_check_audio(file: UploadFile = File(...), caller: str | None = Form(No
         raise HTTPException(422, "Không nghe được lời nói trong file ghi âm (file im lặng hoặc quá nhiễu).")
     r = analyze_call(stt["text"], caller)
     db.log_scan("trust_check", r["level_code"], r["score"], "[ghi âm] " + stt["text"])
-    return {**r, "transcript": stt["text"], "segments": stt["segments"], "audio_duration": stt["duration"],
-            "transcribe_seconds": stt["seconds"], "whisper_model": stt["model"]}
+    r = {**r, "transcript": stt["text"], "segments": stt["segments"], "audio_duration": stt["duration"],
+         "transcribe_seconds": stt["seconds"], "whisper_model": stt["model"]}
+    return with_kb(r, ["call", "phone"], r.get("transcript", ""))
 
 
 def _read_upload(file: UploadFile, max_mb: int) -> bytes:
@@ -140,7 +152,7 @@ def image_check_api(file: UploadFile = File(...)):
             raise HTTPException(400, "Không đọc được ảnh. Hãy dùng ảnh JPG, PNG hoặc WEBP (ảnh HEIC của iPhone cần đổi sang JPG).")
         raise
     db.log_scan("image_check", r["level_code"], r["score"], f"[ảnh] {file.filename}")
-    return r
+    return with_kb(r, "image", "ảnh AI deepfake chỉnh sửa")
 
 
 @app.post("/api/statement-check")
@@ -162,7 +174,7 @@ def statement_check(
     except statement.StatementError as e:
         raise HTTPException(400, str(e))
     db.log_scan("fraud_detection", r["worst"]["level_code"], r["worst"]["score"], f"[sao kê {r['source']}] {r['summary']['total']} giao dịch")
-    return r
+    return with_kb(r, ["transaction", "account"], "sao kê giao dịch chuyển tiền bất thường")
 
 
 @app.post("/api/bill-check")
@@ -190,7 +202,7 @@ def bill_check_api(file: UploadFile = File(...)):
                             "Trạng thái": info.get("status")},
               "advice": r["how_to_verify"]})
     db.log_scan("bill_check", r["level_code"], r["score"], f"[bill] {file.filename}")
-    return r
+    return with_kb(r, "image", "hóa đơn chuyển khoản bill giả chỉnh sửa")
 
 
 class PhoneIn(BaseModel):
@@ -206,6 +218,9 @@ class AccountIn(BaseModel):
 
 class SocialIn(BaseModel):
     link: str = Field(..., min_length=3, max_length=300)
+    page_name: str = Field("", max_length=150)
+    content: str = Field("", max_length=6000)
+    beneficiary: str = Field("", max_length=150)
 
 
 class EmailIn(BaseModel):
@@ -230,14 +245,14 @@ class ChatIn(BaseModel):
 def check_phone(body: PhoneIn):
     r = lookup.check_phone(body.phone)
     db.log_scan("phone_check", r["level_code"], r["score"], body.phone[:4] + "***")
-    return r
+    return with_kb(r, ["phone", "call"], body.phone)
 
 
 @app.post("/api/check/account")
 def check_account(body: AccountIn):
     r = lookup.check_account(body.account, body.bank, body.expected_name, body.shown_name)
     db.log_scan("account_check", r["level_code"], r["score"], body.account[:3] + "***")
-    return r
+    return with_kb(r, "account", "số tài khoản người thụ hưởng " + body.expected_name)
 
 
 @app.post("/api/check/qr")
@@ -249,21 +264,21 @@ def check_qr(file: UploadFile | None = File(None), text: str = Form(""), expecte
     except ValueError as e:
         raise HTTPException(400, str(e))
     db.log_scan("qr_check", r["level_code"], r["score"], "[QR]")
-    return r
+    return with_kb(r, "qr", "mã QR thanh toán")
 
 
 @app.post("/api/check/social")
 def check_social(body: SocialIn):
-    r = lookup.check_social(body.link)
+    r = lookup.check_social(body.link, body.page_name, body.content, body.beneficiary)
     db.log_scan("social_check", r["level_code"], r["score"], body.link[:40])
-    return r
+    return with_kb(r, "social", body.page_name + " " + body.content + " " + body.link)
 
 
 @app.post("/api/check/email")
 def check_email(body: EmailIn):
     r = lookup.check_email(body.sender, body.subject, body.body)
     db.log_scan("email_check", r["level_code"], r["score"], body.sender[:40])
-    return r
+    return with_kb(r, ["message", "link"], body.subject + " " + body.body)
 
 
 @app.post("/api/reports")
@@ -279,6 +294,73 @@ def report_stats():
     return reports.stats()
 
 
+ADMIN_KEY = os.getenv("ADMIN_KEY", "").strip()
+
+
+def _check_admin(key: str | None):
+    if not ADMIN_KEY:
+        raise HTTPException(403, "Chưa bật quản trị: đặt biến môi trường ADMIN_KEY trên máy chủ (backend/.env hoặc Render).")
+    if (key or "").strip() != ADMIN_KEY:
+        raise HTTPException(401, "Sai mã quản trị.")
+
+
+@app.get("/api/knowledge/status")
+def knowledge_status():
+    st = knowledge.status()
+    st["admin_enabled"] = bool(ADMIN_KEY)
+    return st
+
+
+@app.get("/api/knowledge/search")
+def knowledge_search(q: str, domain: str | None = None, k: int = 5):
+    return knowledge.search(q, domain, k=min(k, 10))
+
+
+@app.post("/api/admin/knowledge")
+def admin_upload_knowledge(file: UploadFile = File(...), x_admin_key: str | None = Header(None)):
+    """Tải tài liệu mới cho AI học (PDF, Word, Markdown, TXT): tự chia đoạn, phân loại theo công cụ, trích câu mẫu."""
+    _check_admin(x_admin_key)
+    data = _read_upload(file, 20)
+    try:
+        return knowledge.add_document(data, file.filename or "tai-lieu.txt")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+_retrain: dict = {"running": False, "last": None, "error": None}
+
+
+def _do_retrain():
+    from . import analyzers
+    from .train import main as train_main
+    try:
+        train_main()
+        analyzers._models = None
+        with open(os.path.join(MODEL_DIR, "metrics.json"), encoding="utf-8") as f:
+            m = json.load(f)
+        _retrain.update(last=m.get("trained_at"), error=None, realistic=m.get("realistic", {}).get("system"))
+    except Exception as e:
+        _retrain["error"] = str(e)
+    finally:
+        _retrain["running"] = False
+
+
+@app.post("/api/admin/retrain")
+def admin_retrain(x_admin_key: str | None = Header(None)):
+    """Huấn luyện lại mô hình với câu mẫu trích từ tài liệu mới (chạy nền, khoảng 1–2 phút)."""
+    _check_admin(x_admin_key)
+    if not _retrain["running"]:
+        import threading
+        _retrain["running"] = True
+        threading.Thread(target=_do_retrain, daemon=True).start()
+    return _retrain
+
+
+@app.get("/api/admin/retrain")
+def admin_retrain_status():
+    return _retrain
+
+
 @app.post("/api/chat")
 def chat_api(body: ChatIn):
     return chatbot.chat(body.message, body.history)
@@ -288,7 +370,7 @@ def chat_api(body: ChatIn):
 def fraud_check(body: TransactionIn):
     r = analyze_transaction(body.model_dump())
     db.log_scan("fraud_detection", r["level_code"], r["score"], f"{body.amount:,.0f} VND lúc {body.hour}h")
-    return r
+    return with_kb(r, ["transaction", "account"], body.note or "giao dịch chuyển tiền")
 
 
 @app.get("/api/metrics")

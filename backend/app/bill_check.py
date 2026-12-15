@@ -85,7 +85,7 @@ def find_amount_in_words(text: str) -> str | None:
 
 def check_bill(raw: bytes, tx: dict | None, info: dict) -> dict:
     """info: amount_in_words, transaction_id, status, visual_anomalies, text (từ Groq vision hoặc OCR)."""
-    img = image_check.analyze_image(raw)
+    img = image_check.analyze_image(raw, use_vision=False)  # nội dung ảnh đã được Groq vision đọc ở bước trước
     signals: list[dict] = []
     safe: list[str] = []
     s = 0.0
@@ -106,6 +106,11 @@ def check_bill(raw: bytes, tx: dict | None, info: dict) -> dict:
         s += 0.2
         signals.append({"message": "Bản đồ ELA có vùng lệch hẳn phần còn lại – có thể một vùng (số tiền, tên, thời gian) đã bị dán đè.",
                         "evidence": f"độ lệch {ela_uneven}"})
+
+    if img.get("screen_noise"):
+        s += 0.4
+        signals.append({"message": "Nền bill có nhiễu li ti, không phẳng tuyệt đối như ảnh chụp màn hình app ngân hàng thật – dấu hiệu bill được tạo bằng AI hoặc đã chỉnh sửa rồi xuất lại.",
+                        "evidence": f"{img['metrics'].get('Ô nền một màu tuyệt đối')} ô nền một màu tuyệt đối"})
 
     # 2. Logic nội dung
     text = info.get("text") or ""
@@ -146,11 +151,85 @@ def check_bill(raw: bytes, tx: dict | None, info: dict) -> dict:
             s += 0.2
             signals.append({"message": f"AI thị giác nhận thấy: {a}", "evidence": ""})
 
-    score = float(min(1.0, s if signals else 0.05))
+    for key, label in (("text_issues", "chữ / ký tự"), ("layout_issues", "bố cục"), ("logo_issues", "logo")):
+        for a in (info.get(key) or [])[:3]:
+            if isinstance(a, str) and len(a) > 3:
+                s += 0.15
+                signals.append({"message": f"Bất thường về {label}: {a}", "evidence": "Groq vision"})
+    if info.get("amount_consistent") is False:
+        s += 0.4
+        signals.append({"message": "Số tiền hiển thị ở các vị trí trên bill không giống nhau.", "evidence": ""})
+
+    # Bill KHÔNG BAO GIỜ chứng minh được tiền đã vào tài khoản → tối thiểu "Cần xác minh"
+    score = float(min(1.0, max(s, 0.3)))
     lv, code = level_of(score)
+    criteria = _criteria(img, tx, info, words, signals)
+    questions = [
+        {"q": "Ảnh có dấu hiệu được tạo bằng AI không?",
+         "a": "Có dấu hiệu" if (img["ai_metadata"] or img.get("screen_noise") or info.get("text_issues") or (img["ml_probability"] or 0) >= 0.7)
+         else "Chưa thấy dấu hiệu rõ (không có nghĩa là ảnh thật)"},
+        {"q": "Ảnh có dấu hiệu bị chỉnh sửa không?",
+         "a": "Có dấu hiệu" if (img["edited_software"] or any(c["status"] == "Bất thường" for c in criteria if c["code"] in ("R02", "R03", "R05", "R06", "R08", "R09")))
+         else "Chưa thấy dấu hiệu rõ"},
+        {"q": "Giao dịch có thực sự xảy ra không?",
+         "a": "KHÔNG THỂ xác nhận bằng ảnh. Chỉ xác nhận khi thấy tiền vào trong app ngân hàng của chính bạn."},
+    ]
     return {
         "score": round(score, 3), "level": lv, "level_code": code, "signals": signals, "safe_signals": safe,
+        "criteria": criteria, "questions": questions,
         "image": {"metadata": img["metadata"], "metrics": img["metrics"], "ela_image": img["ela_image"]},
         "how_to_verify": HOW_TO_VERIFY,
-        "note": "Kết quả chỉ mang tính cảnh báo. Bill giả làm tinh vi có thể không để lại dấu vết; bill thật cũng có thể bị đánh giá nhầm.",
+        "note": "Điểm rủi ro minh họa, không phải xác suất ảnh giả. Bill giả làm tinh vi có thể không để lại dấu vết; bill thật cũng có thể bị đánh giá nhầm.",
     }
+
+
+def _criteria(img: dict, tx: dict | None, info: dict, words: str | None, signals: list[dict]) -> list[dict]:
+    """Bảng 10 tiêu chí R01–R10 (Knowledge Base 09_receipt_analysis.md)."""
+    have_reader = bool(info) and not info.get("read_error")
+    ND = "Chưa đủ dữ liệu"
+
+    def st(issues, ok_note=""):
+        if not have_reader:
+            return ND, "Cần GROQ_API_KEY hoặc OCR để đọc nội dung ảnh"
+        issues = [x for x in (issues or []) if isinstance(x, str) and x.strip()]
+        return ("Bất thường", "; ".join(issues)[:160]) if issues else ("Chưa thấy bất thường", ok_note)
+
+    msg = " ".join(x["message"] for x in signals)
+    rows = []
+    rows.append(("R01", "Văn bản", *st(info.get("text_issues"), "Chữ, ký tự đọc được bình thường")))
+    rows.append(("R02", "Bố cục", *st((info.get("layout_issues") or []) + (info.get("visual_anomalies") or []))))
+    if "KHÔNG KHỚP" in msg or info.get("amount_consistent") is False:
+        r03 = ("Bất thường", "Số tiền không nhất quán (bằng số / bằng chữ / các vị trí)")
+    elif tx and words:
+        r03 = ("Nhất quán", f"{tx['amount']:,.0f} đ khớp số tiền bằng chữ".replace(",", "."))
+    else:
+        r03 = (ND, "Không tìm thấy số tiền bằng chữ để đối chiếu")
+    rows.append(("R03", "Số tiền", *r03))
+    rows.append(("R04", "Người nhận", *(("Cần kiểm tra", f"Đọc được: {tx['counterparty']} – đối chiếu với tên tài khoản của bạn")
+                                         if tx and tx.get("counterparty") else (ND, ""))))
+    if "TƯƠNG LAI" in msg:
+        r05 = ("Bất thường", "Thời gian ở tương lai")
+    elif tx and tx.get("time"):
+        r05 = ("Chưa thấy bất thường", tx["time"].strftime("%d/%m/%Y %H:%M"))
+    else:
+        r05 = (ND, "")
+    rows.append(("R05", "Thời gian", *r05))
+    tid = (info.get("transaction_id") or "").strip()
+    if "Mã giao dịch có định dạng lạ" in msg:
+        r06 = ("Bất thường", tid[:40])
+    elif tid:
+        r06 = ("Chưa thấy bất thường", f"{tid[:40]} (chỉ ngân hàng tra soát được mã thật)")
+    else:
+        r06 = ("Cần kiểm tra" if have_reader else ND, "Không thấy mã giao dịch" if have_reader else "")
+    rows.append(("R06", "Mã giao dịch", *r06))
+    rows.append(("R07", "Logo", *st(info.get("logo_issues"), info.get("bank_name") or "")))
+    pix_bad = img.get("screen_noise") or ("ELA" in msg) or (img["ml_probability"] or 0) >= 0.7
+    rows.append(("R08", "Hình ảnh", "Bất thường" if pix_bad else "Chưa thấy bất thường",
+                 "Nền nhiễu / ELA lệch / mô hình AI" if pix_bad else "Nhiễu nền, ELA chưa thấy lệch rõ"))
+    if img["ai_metadata"] or img["edited_software"]:
+        r09 = ("Bất thường", img["metadata"].get("Phần mềm", "Dấu vân tay công cụ AI"))
+    else:
+        r09 = (ND, "Không có hoặc đã bị xóa (mạng xã hội thường xóa metadata)")
+    rows.append(("R09", "Metadata", *r09))
+    rows.append(("R10", "Xác minh thực tế", "Chưa xác minh", "Mở app ngân hàng của bạn kiểm tra biến động số dư"))
+    return [{"code": c, "name": n, "status": stt, "note": note} for c, n, stt, note in rows]

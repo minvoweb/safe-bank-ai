@@ -12,6 +12,9 @@ type ImageResult = Omit<RiskResult, "ml_probability"> & {
   metadata: Record<string, string>;
   metrics: Record<string, string | number>;
   ela_image: string;
+  verdict: string;
+  looks_like_document: boolean;
+  vision: { ai_cues: string[]; edit_cues: string[]; assessment: string } | null;
 };
 
 type BillResult = RiskResult & {
@@ -21,6 +24,17 @@ type BillResult = RiskResult & {
   extracted: Record<string, string | null>;
   source: string;
   read_error: string | null;
+  criteria: { code: string; name: string; status: string; note: string }[];
+  questions: { q: string; a: string }[];
+};
+
+const STATUS_STYLE: Record<string, string> = {
+  "Bất thường": "bg-red-100 text-red-800",
+  "Cần kiểm tra": "bg-amber-100 text-amber-800",
+  "Chưa xác minh": "bg-amber-100 text-amber-800",
+  "Nhất quán": "bg-emerald-100 text-emerald-800",
+  "Chưa thấy bất thường": "bg-emerald-50 text-emerald-700",
+  "Chưa đủ dữ liệu": "bg-slate-100 text-slate-600",
 };
 
 const MODES = [
@@ -54,15 +68,16 @@ export default function ImageCheck() {
     setErr("");
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submit(e?: React.FormEvent, forceMode?: "ai" | "bill") {
+    e?.preventDefault();
     if (!file) return;
+    const m = forceMode ?? mode;
     setErr("");
     setLoading(true);
     const fd = new FormData();
     fd.append("file", file, file.name);
     try {
-      if (mode === "bill") setBill(await postForm<BillResult>("/api/bill-check", fd));
+      if (m === "bill") setBill(await postForm<BillResult>("/api/bill-check", fd));
       else setResult(await postForm<ImageResult>("/api/image-check", fd));
     } catch (e) {
       setErr((e as Error).message);
@@ -146,6 +161,31 @@ export default function ImageCheck() {
                     Nguồn đọc nội dung: <b>{bill.source}</b>
                     {bill.read_error && <> · {bill.read_error} (hiện chỉ kiểm tra dấu vết chỉnh sửa ảnh, chưa so số tiền bằng chữ / mã giao dịch).</>}
                   </p>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {bill.questions.map((q) => (
+                      <div key={q.q} className="rounded-xl border border-slate-200 p-3 text-sm">
+                        <p className="text-xs font-semibold text-slate-500">{q.q}</p>
+                        <p className="mt-1 font-semibold text-slate-800">{q.a}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <div>
+                    <h3 className="mb-2 text-sm font-bold text-slate-900">Bảng 10 tiêu chí kiểm tra hóa đơn</h3>
+                    <div className="overflow-hidden rounded-xl border border-slate-200">
+                      <table className="w-full text-sm">
+                        <tbody>
+                          {bill.criteria.map((c) => (
+                            <tr key={c.code} className="border-b border-slate-100 last:border-0">
+                              <td className="w-12 px-3 py-2 font-mono text-xs text-slate-500">{c.code}</td>
+                              <td className="px-2 py-2 font-medium text-slate-800">{c.name}</td>
+                              <td className="px-2 py-2"><span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[c.status] ?? "bg-slate-100"}`}>{c.status}</span></td>
+                              <td className="px-3 py-2 text-xs text-slate-500">{c.note}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
                   <InfoTable data={bill.extracted} title="Thông tin đọc được trên bill" />
                   <div className="grid gap-4 sm:grid-cols-2">
                     <figure>
@@ -173,6 +213,17 @@ export default function ImageCheck() {
             titles={{ low: "Chưa thấy dấu hiệu ảnh AI", medium: "Có dấu hiệu nghi ngờ", high: "Nhiều khả năng là ảnh AI / chỉnh sửa" }}
             extra={
               <>
+                <div className="rounded-xl border border-slate-200 p-3 text-sm">
+                  <span className="font-semibold text-slate-700">Kết luận: </span>{result.verdict}
+                </div>
+                {result.looks_like_document && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm">
+                    <span>Ảnh giống <b>hóa đơn / ảnh chụp màn hình giao dịch</b>. Kiểm tra thêm số tiền, mã giao dịch, bố cục theo 10 tiêu chí?</span>
+                    <button type="button" className="btn-primary px-4 py-2 text-sm" onClick={() => { setMode("bill"); setResult(null); submit(undefined, "bill"); }}>
+                      Kiểm tra như hóa đơn
+                    </button>
+                  </div>
+                )}
                 {result.model_note && (
                   <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
                     ℹ️ {result.model_note} Hiện chỉ phân tích bằng siêu dữ liệu và dấu vết điểm ảnh nên kết quả tối đa ở mức “Cần xác minh”

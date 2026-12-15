@@ -4,7 +4,11 @@ import PageHeader from "@/components/PageHeader";
 import { API_URL, getJSON } from "@/lib/api";
 
 type M = { accuracy: number; precision: number; recall: number; f1: number; roc_auc: number; n_train: number; n_test: number; model: string };
-type Metrics = { trained_at: string; note: string; sms: M; call: M; url: M; transaction: M };
+type Data = { total: number; scam: number; legit: number; by_source?: Record<string, number> };
+type PRF = { accuracy: number; precision: number; recall: number };
+type Realistic = { n: number; excluded_overlap: number; scam: number; legit: number; ml_only: PRF; system: PRF; note: string };
+type Metrics = { trained_at: string; note: string; sms: M & { data?: Data }; call: M & { data?: Data }; url: M; transaction: M; realistic?: Realistic };
+const SRC: Record<string, string> = { clean: "câu chuẩn", stt: "kiểu giọng nói (không dấu câu, từ đệm)", knowledge_base: "trích từ tài liệu" };
 type Stats = { total: number; storage: string; by_level: Record<string, number>; by_module: Record<string, number> };
 
 const NAMES: Record<string, string> = {
@@ -83,6 +87,22 @@ export default function AboutPage() {
                   </tbody>
                 </table>
               </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {(["sms", "call"] as const).map((k) => m[k].data && (
+                  <div key={k} className="rounded-xl border border-slate-200 p-3 text-xs text-slate-600">
+                    <p className="font-semibold text-navy">Dữ liệu {k === "sms" ? "tin nhắn" : "cuộc gọi"}: {m[k].data!.total} mẫu</p>
+                    <p>{m[k].data!.scam} lừa đảo · {m[k].data!.legit} bình thường</p>
+                    {m[k].data!.by_source && <p>{Object.entries(m[k].data!.by_source!).map(([a, b]) => `${b} ${SRC[a] ?? a}`).join(" · ")}</p>}
+                  </div>
+                ))}
+              </div>
+              {m.realistic && (
+                <div className="mt-3 rounded-xl border border-brand-200 bg-brand-50 p-3 text-xs text-slate-700">
+                  <p className="font-semibold text-navy">Bộ kiểm thử kịch bản thực tế ({m.realistic.n} câu: {m.realistic.scam} lừa đảo, {m.realistic.legit} bình thường; bỏ {m.realistic.excluded_overlap} câu trùng tài liệu huấn luyện)</p>
+                  <p>Chỉ mô hình ML: đúng {(m.realistic.ml_only.accuracy * 100).toFixed(0)}%, bắt được {(m.realistic.ml_only.recall * 100).toFixed(0)}% ca lừa đảo · Cả hệ thống (ML + luật + kịch bản): đúng {(m.realistic.system.accuracy * 100).toFixed(0)}%, bắt được {(m.realistic.system.recall * 100).toFixed(0)}%</p>
+                  <p className="text-slate-500">{m.realistic.note}</p>
+                </div>
+              )}
               <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
                 Lưu ý: {m.note}. Số liệu cao do dữ liệu giả lập có cấu trúc rõ ràng; với dữ liệu thực tế, độ chính xác sẽ thấp hơn và cần thu thập thêm dữ liệu.
                 Huấn luyện lúc {m.trained_at}.
@@ -125,10 +145,12 @@ export default function AboutPage() {
         <div className="card p-6">
           <h2 className="text-lg font-bold text-navy">Cách tính điểm rủi ro</h2>
           <ul className="mt-4 space-y-3 text-sm text-slate-600">
-            <li><b className="text-navy">Tin nhắn / cuộc gọi:</b> 55% xác suất từ mô hình NLP + 45% điểm từ 13 nhóm dấu hiệu (OTP, đe dọa, giả danh, giữ bí mật, cài app lạ...). Link đáng ngờ trong tin nhắn làm tăng điểm.</li>
+            <li><b className="text-navy">Tin nhắn / cuộc gọi:</b> 55% xác suất từ mô hình NLP + 45% điểm từ hơn 25 nhóm dấu hiệu (OTP, đe dọa, giả danh, giữ bí mật, cài app lạ, tống tiền, thuê tài khoản...). Khi nhiều dấu hiệu ghép thành một kịch bản lừa đảo đã biết (ví dụ giả công an + yêu cầu chuyển tiền) thì điểm không thấp hơn mức sàn của kịch bản đó.</li>
             <li><b className="text-navy">Đường link:</b> Random Forest trên 12 đặc trưng (đuôi tên miền, IP, link rút gọn, tên miền nhái, HTTPS...).</li>
             <li><b className="text-navy">Giao dịch:</b> 85% xác suất từ Random Forest + 15% nếu Isolation Forest phát hiện bất thường.</li>
-            <li><b className="text-navy">Phân mức:</b> dưới 35 điểm = Rủi ro thấp, 35–64 = Cần xác minh, từ 65 = Rủi ro cao.</li>
+            <li><b className="text-navy">Phân mức:</b> 0–29 Rủi ro thấp, 30–59 Cần xác minh, 60–79 Rủi ro cao, 80–100 Rủi ro rất cao.</li>
+            <li><b className="text-navy">Ảnh & hóa đơn:</b> ảnh không có nguồn gốc xác thực luôn ở mức tối thiểu “Cần xác minh”. Bill chấm theo 10 tiêu chí R01–R10; bill không bao giờ chứng minh tiền đã về, phải xem trong ứng dụng ngân hàng.</li>
+            <li><b className="text-navy">Knowledge Base:</b> tài liệu trong thư mục knowledge/ được tự chia đoạn, tự phân loại theo công cụ (cuộc gọi, tin nhắn, ảnh, link…) và hiện ở mục “Kiến thức liên quan”.</li>
           </ul>
         </div>
       </div>

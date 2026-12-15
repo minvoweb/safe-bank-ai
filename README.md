@@ -16,7 +16,7 @@ Nền tảng web ứng dụng AI hỗ trợ **phát hiện, cảnh báo và phò
 
 **Mô hình bảo vệ 3 lớp:** (1) Cơ sở dữ liệu cảnh báo, (2) AI phát hiện dấu hiệu, (3) Cộng đồng báo cáo.
 
-Mỗi lần kiểm tra trả về **3 mức cảnh báo: Rủi ro thấp / Cần xác minh / Rủi ro cao**, điểm rủi ro 0–100, **danh sách dấu hiệu đáng ngờ kèm bằng chứng**, từ khóa AI chú ý và **đề xuất xử lý**.
+Mỗi lần kiểm tra trả về **mức cảnh báo: Rủi ro thấp (0–29) / Cần xác minh (30–59) / Rủi ro cao (60–79) / Rủi ro rất cao (80–100)**, điểm rủi ro 0–100, **kiến thức liên quan lấy từ Knowledge Base**, **danh sách dấu hiệu đáng ngờ kèm bằng chứng**, từ khóa AI chú ý và **đề xuất xử lý**.
 
 ---
 
@@ -95,7 +95,7 @@ npm run dev
 ```bash
 cd backend
 pip install -r requirements-dev.txt
-pytest -q          # 50 bài kiểm thử: tin nhắn, link, cuộc gọi, ghi âm, sao kê, ảnh AI, bill giả, tra cứu, QR, báo cáo, chatbot...
+pytest -q          # 61 bài kiểm thử: tin nhắn, link, cuộc gọi, ghi âm, sao kê, ảnh AI, bill giả, tra cứu, QR, báo cáo, chatbot...
 ```
 
 ---
@@ -204,6 +204,12 @@ Kết quả **chỉ mang tính cảnh báo**. Cách chắc chắn duy nhất: **
 
 Ảnh tải lên trang **Giao dịch** cũng được kiểm tra bill giả tự động.
 
+### Bảng 10 tiêu chí R01–R10 và 3 câu hỏi tách riêng
+Kết quả bill hiện bảng: R01 Văn bản, R02 Bố cục, R03 Số tiền (chữ ↔ số), R04 Người nhận, R05 Thời gian, R06 Mã giao dịch, R07 Logo, R08 Hình ảnh (nhiễu nền, ELA), R09 Metadata, R10 Xác minh thực tế. Mỗi dòng có trạng thái *Bất thường / Cần kiểm tra / Nhất quán / Chưa thấy bất thường / Chưa đủ dữ liệu*. Ba câu hỏi được trả lời riêng: **ảnh có dấu hiệu tạo bằng AI không? – có dấu hiệu chỉnh sửa không? – giao dịch có thật không?** Câu thứ ba luôn là “KHÔNG THỂ xác nhận bằng ảnh”, nên bill không bao giờ dưới mức “Cần xác minh”. Điểm là **điểm minh họa**, không phải xác suất ảnh giả.
+
+### Vì sao ảnh bill tạo bằng AI trước đây ra “Rủi ro thấp”, giờ đã sửa
+Ảnh chụp màn hình thật có nền một màu tuyệt đối (pixel giống hệt nhau); ảnh AI vẽ lại màn hình có nhiễu li ti ở mọi chỗ. Hệ thống đo tỉ lệ “ô nền một màu tuyệt đối” (ảnh thật ≥ 80%, ảnh bill AI của bạn chỉ 18%). Thêm: ảnh không có nguồn gốc xác thực (C2PA/EXIF máy chụp) tối thiểu là “Cần xác minh”; nếu có `GROQ_API_KEY` thì mô hình thị giác Groq xem thêm chữ méo, logo, bố cục. Ảnh bill AI của bạn giờ ra **Cần xác minh 50/100** (trang Ảnh AI) và có nút **“Kiểm tra như hóa đơn”** để chấm R01–R10. Kết luận ảnh dùng 4 cách nói: *Có nguồn gốc xác thực / Có dấu hiệu chỉnh sửa hoặc tổng hợp / Chưa xác định / Bằng chứng mâu thuẫn*.
+
 ## 2h. Chatbot SAFE AI – Trợ lý an toàn giao dịch
 
 Trang **SAFE AI** (và nút “Hỏi SAFE AI” ở góc màn hình). Người dùng kể tình huống, SAFE AI:
@@ -212,6 +218,25 @@ Trang **SAFE AI** (và nút “Hỏi SAFE AI” ở góc màn hình). Người d
 - Có `GROQ_API_KEY`: dùng mô hình ngôn ngữ trên Groq (thử lần lượt `openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, `qwen/qwen3-32b`; đổi bằng biến `GROQ_CHAT_MODEL`). Không có khóa: trả lời bằng luật + kho kiến thức `kien_thuc_an_toan.json` (14 chủ đề).
 
 Nguyên tắc an toàn được cài cứng: SAFE AI **không bao giờ yêu cầu OTP, mật khẩu, số thẻ**; nếu người dùng lỡ gõ, hệ thống **tự che** trước khi phân tích hoặc gửi lên Groq. SAFE AI **không khẳng định một người hay tài khoản là lừa đảo** khi chưa có trong danh sách đã xác minh, chỉ nói “có dấu hiệu đáng ngờ / đã bị phản ánh / chưa có dữ liệu”.
+
+Câu trả lời theo khung: **Đánh giá – Bằng chứng – Việc nên làm – Xác minh – Báo cáo – Độ chắc chắn**. Tình huống khẩn cấp (đã chuyển tiền, đã lộ OTP, đã cài app lạ) thì các bước khẩn cấp lên đầu. Dưới mỗi câu trả lời có mục “Nguồn tham khảo trong Knowledge Base”. Hướng dẫn báo cáo: tổng đài 156 hoặc nhắn tin `LD [số] [nội dung]` tới 5656, nospam.vncert.vn, tinnhiemmang.vn.
+
+## 2i. Knowledge Base – thêm tài liệu cho AI học
+
+Thư mục `backend/knowledge/`:
+- `01_fraud_overview.md` … `11_chatbot_rules.md`, `12_scenarios.jsonl`, `13_fanpage_detection.md`: bộ **SAFE TRANSFER – AI Knowledge Base** (tổng quan, loại F01–F10, dấu hiệu, phân tích theo đối tượng, chấm điểm, quy trình 5 bước, mẫu trả lời, tình huống S01–S12, quy tắc an toàn, nguồn, Fanpage G1–G6).
+- `tai-lieu-them/`: tài liệu gốc bạn gửi (PDF AIC 2026 Nhóm 3, hồ sơ Fanpage, tài liệu huấn luyện AI). **Muốn AI học thêm: chép file .pdf / .docx / .md / .txt vào thư mục này.** Máy chủ tự đọc lại khi file thay đổi, không cần khởi động lại.
+
+Hệ thống tự làm 3 việc với mỗi tài liệu:
+1. **Chia đoạn và tự phân loại** theo công cụ: Cuộc gọi/ghi âm, Tin nhắn/email, Website/link, Ảnh/hóa đơn, Mã QR, Số điện thoại, Tài khoản ngân hàng, Giao dịch, Mạng xã hội/Fanpage. Mỗi công cụ chỉ lấy kiến thức đúng loại của nó (ví dụ trang Cuộc gọi lấy đoạn về cuộc gọi giả danh).
+2. **RAG**: SAFE AI và mọi trang kiểm tra tìm đoạn liên quan nhất (TF-IDF ký tự, chạy được cả khi không có mạng) và hiện ở mục “📚 Kiến thức liên quan”; khi có Groq, các đoạn này được đưa cho mô hình ngôn ngữ làm căn cứ.
+3. **Trích câu mẫu lừa đảo** trong ngoặc kép (ví dụ “Anh chuyển tiền vào tài khoản tạm giữ…”) vào `data/kb_examples.jsonl`; lần huấn luyện sau tự gộp vào dữ liệu (cuộc gọi được nhân thêm bản kiểu giọng nói).
+
+**Trang Quản trị** (`/quan-tri`): xem tài liệu và số đoạn theo từng loại, tải tài liệu lên, bấm “Huấn luyện lại”, thử tìm kiếm. Tải lên và huấn luyện lại cần đặt biến môi trường `ADMIN_KEY` (một mật khẩu tự chọn) trên backend rồi nhập đúng mã đó ở trang Quản trị.
+> Lưu ý Render gói free: ổ đĩa bị xóa mỗi lần deploy lại, nên tài liệu tải qua trang Quản trị sẽ mất. Tài liệu muốn giữ lâu dài thì chép vào `backend/knowledge/tai-lieu-them/` và đẩy lên GitHub.
+
+## 2j. Nhận diện Fanpage lừa đảo (Tra cứu → Mạng xã hội)
+Nhập link, có thể thêm tên trang, nội dung bài/tin nhắn, tên người nhận tiền. Chấm 6 nhóm: G1 Danh tính (25đ), G2 Nội dung bài (20), G3 Giao dịch/thanh toán (20), G4 Tương tác (15), G5 Hành vi trang (15), G6 Báo cáo cộng đồng (5). Mức: 0–24 thấp, 25–49 cần xác minh, 50–74 cao, 75–100 rất cao. Kết quả tách **dữ liệu quan sát được** và **suy luận**, kèm giới hạn (không xem được lịch sử đổi tên, số người theo dõi thật…). Trang mới lập hay ít tương tác không tự nó là bằng chứng lừa đảo.
 
 ### Biến môi trường Groq (tùy chọn)
 | Biến | Mặc định | Dùng cho |
@@ -277,11 +302,15 @@ Không có Supabase web vẫn chạy bình thường (lịch sử lưu tạm tro
 ```
 Người dùng nhập dữ liệu
    → Chuẩn hóa (chữ thường, bỏ dấu tiếng Việt để bắt cả tin “không dấu”), tách link
-   → Mô hình ML dự đoán xác suất lừa đảo  +  Bộ luật phát hiện 13 nhóm dấu hiệu (giải thích được)
-   → Điểm rủi ro 0–100 → Rủi ro thấp (<35) / Cần xác minh (35–64) / Rủi ro cao (≥65)
+   → Mô hình ML dự đoán xác suất lừa đảo  +  Bộ luật phát hiện hơn 25 nhóm dấu hiệu (giải thích được)
+   → Ghép dấu hiệu thành kịch bản (giả công an + chuyển tiền, người thân cấp cứu + chuyển tiền…) → điểm sàn
+   → Điểm rủi ro 0–100 → Rủi ro thấp (0–29) / Cần xác minh (30–59) / Rủi ro cao (60–79) / Rủi ro rất cao (80–100)
    → Danh sách dấu hiệu + bằng chứng + từ khóa AI chú ý + đề xuất xử lý
 ```
 
+- **Kịch bản (mới)**: trước đây ghi âm có nhiều từ khóa vẫn ra thấp vì điểm bị pha loãng (55% ML + 45% luật). Nay khi các dấu hiệu khớp một kịch bản đã biết, điểm không thấp hơn mức sàn: xin OTP / cài app điều khiển / giả công an + chuyển tiền → ≥ 85; người thân + chuyển tiền, ngân hàng + chuyển tiền, tống tiền → ≥ 80; giữ bí mật + chuyển tiền → ≥ 75; đầu tư, việc nhẹ lương cao, “lấy lại tiền bị lừa” → ≥ 70; 4 nhóm dấu hiệu khác nhau trở lên → ≥ 65. Câu phủ định (“không yêu cầu chuyển tiền”, “không cung cấp OTP”) được nhận ra và không tính.
+- **Dữ liệu cuộc gọi**: 3.016 mẫu (1.513 lừa đảo, 1.503 bình thường), một nửa viết theo kiểu giọng nói đã chuyển thành chữ (chữ thường, không dấu câu, từ đệm “ờ, à, dạ”, “ô tê pê”) để khớp với bản ghi âm thật; 35% có câu chào hỏi đầu cuộc gọi; thêm 20 kịch bản từ tài liệu PDF và 10 cuộc gọi hợp lệ dễ nhầm.
+- **Bộ kiểm thử kịch bản thực tế** `backend/data/bo_kiem_thu_thuc_te.jsonl`: 49 câu nhóm tự viết (cuộc gọi, tin nhắn, kiểu giọng nói, tin hợp lệ dễ nhầm). Bỏ 6 câu trùng tài liệu huấn luyện còn 43; hệ thống đúng 43/43. Đây là bộ nhỏ, chưa phải kiểm định thực tế.
 - **Tin nhắn / cuộc gọi**: 55% xác suất từ mô hình NLP + 45% điểm luật. 13 nhóm dấu hiệu: xin OTP, đòi mật khẩu/CVV, thúc giục, đe dọa khóa, trúng thưởng, yêu cầu chuyển tiền, giả danh cơ quan, giả danh ngân hàng, cài app điều khiển, giữ bí mật, sinh trắc học/định danh, việc nhẹ lương cao, kéo sang Zalo/Telegram. Có cả dấu hiệu an toàn (lời nhắc “không chia sẻ OTP”, hướng dẫn về kênh chính thức) làm giảm điểm.
 - **Đường link**: 12 đặc trưng (độ dài, IP, đuôi tên miền rẻ, link rút gọn, tên miền nhái/lồng ghép, HTTPS, danh sách tên miền chính thức…).
 - **Giao dịch**: tỷ lệ số tiền so với trung bình, giờ giao dịch, người nhận mới, tuổi tài khoản nhận, số giao dịch 24h, thiết bị mới, vị trí lạ, nội dung khẩn cấp, đang nghe điện thoại.
@@ -290,9 +319,9 @@ Người dùng nhập dữ liệu
 
 | Mô hình | Accuracy | F1 |
 |---|---|---|
-| Tin nhắn | 96,9% | 96,9% |
+| Tin nhắn | 96,9% | 97,0% |
 | Đường link | 100% | 100% |
-| Cuộc gọi | 98,6% | 98,6% |
+| Cuộc gọi (có dữ liệu kiểu giọng nói, khó hơn) | 96,5% | 96,5% |
 | Giao dịch | 99,1% | 97,5% |
 
 Số liệu chi tiết (precision, recall, ROC-AUC, ma trận nhầm lẫn) nằm trong `backend/models/metrics.json` sau khi huấn luyện, và hiển thị ở trang **Cách hoạt động**.
@@ -323,11 +352,15 @@ Mở `backend/train_colab.ipynb` trên https://colab.research.google.com, làm t
 | POST | `/api/check/phone` | `{"phone": "..."}` |
 | POST | `/api/check/account` | `{"account", "bank", "expected_name", "shown_name"}` |
 | POST | `/api/check/qr` | form-data: `file` (ảnh QR) hoặc `text`, tùy chọn `expected_name` |
-| POST | `/api/check/social` | `{"link": "..."}` |
+| POST | `/api/check/social` | `{"link", "page_name", "content", "beneficiary"}` |
 | POST | `/api/check/email` | `{"sender", "subject", "body"}` |
 | POST | `/api/reports` | `{"type", "value", "category", "description"}` |
 | GET | `/api/reports/stats` | Số liệu báo cáo (đã che bớt) |
 | POST | `/api/chat` | `{"message": "...", "history": [{"role", "content"}]}` |
+| GET | `/api/knowledge/status` | Tài liệu trong Knowledge Base, số đoạn theo từng loại |
+| GET | `/api/knowledge/search?q=...&domain=call` | Tìm đoạn kiến thức liên quan |
+| POST | `/api/admin/knowledge` | form-data `file`, header `X-Admin-Key` |
+| POST / GET | `/api/admin/retrain` | Huấn luyện lại (header `X-Admin-Key`) / xem trạng thái |
 | GET | `/api/metrics` | Kết quả kiểm thử mô hình |
 | GET | `/api/stats` | Thống kê lượt kiểm tra |
 | GET | `/api/health` | Kiểm tra server |

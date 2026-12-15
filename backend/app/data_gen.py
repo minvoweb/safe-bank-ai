@@ -9,6 +9,7 @@ huấn luyện lại (xem README).
 from __future__ import annotations
 
 import random
+import re
 
 import numpy as np
 import pandas as pd
@@ -116,6 +117,27 @@ SCAM_CALL_TEMPLATES = [
     "Em là nhân viên {bank}, để cập nhật sinh trắc học anh chị cần quay video khuôn mặt theo hướng dẫn và gửi qua Zalo cho em, kèm ảnh hai mặt căn cước.",
     "Anh ơi gấp lắm, anh chuyển ngay giúp em {amount}, chuyện này không được nói cho ai biết, trong vòng 10 phút nữa là không kịp đâu.",
     "Tôi gọi từ cục viễn thông, số điện thoại của chị sẽ bị khóa 2 chiều trong 2 giờ tới do chưa chuẩn hóa thông tin. Chị cung cấp số căn cước và mã OTP để giữ số.",
+    # Bổ sung theo tài liệu "Tổng hợp các vụ lừa đảo qua mạng" (10 nhóm kịch bản, 2025–2026)
+    "Tôi là cán bộ Cục Cảnh sát điều tra, dữ liệu căn cước của anh chưa đồng bộ, anh cài ứng dụng VNeID theo đường link tôi gửi rồi bật quyền trợ năng để tôi kiểm tra.",
+    "Hồ sơ của chị liên quan đường dây ma túy, chị phải chuyển toàn bộ số dư sang tài khoản của cơ quan điều tra để chứng minh tiền sạch, xong sẽ hoàn lại. Không đủ tiền thì chị mở gói vay trên app.",
+    "Mẹ ơi con bị tai nạn đang ở bệnh viện, mẹ chuyển gấp {amount} vào số tài khoản bạn con để đóng viện phí, đừng nói với bố nha mẹ.",
+    "Alo chị phải mẹ bé {name} không, em là giáo viên chủ nhiệm, bé bị ngã đang cấp cứu, chị chuyển ngay {amount2} tiền mổ vào tài khoản bác sĩ.",
+    "Anh ơi em đang kẹt tiền hàng, chuyển giúp em {amount2} vào số tài khoản này, chiều em trả, em đang họp không nghe máy được.",
+    "Bên em là chuyên gia tài chính, anh vào nhóm kín đầu tư chứng khoán quốc tế, lợi nhuận 30% một tháng, cam kết không lỗ, nạp trước {amount2} là có lãi ngay.",
+    "Chị ơi để rút được tiền lãi về tài khoản chị cần đóng thêm phí rút vốn và thuế thu nhập {amount2}, đóng xong là hệ thống mở khóa liền.",
+    "Bên em tuyển cộng tác viên xử lý đơn hàng, mỗi đơn hoa hồng 15%, chị nạp {amount2} làm nhiệm vụ đầu tiên, năm phút sau hoàn tiền cả hoa hồng.",
+    "Chúc mừng anh trúng xe máy trong chương trình tri ân khách hàng, anh chuyển {amount2} phí vận chuyển và thuế để nhận quà trong hôm nay.",
+    "Em là shipper, đơn hàng của chị bị hoàn do sai địa chỉ, chị bấm vào đường link em gửi qua Zalo để cập nhật và thanh toán phí ship giúp em.",
+    "Dạ em bên sàn thương mại điện tử, đơn hàng của anh bị lỗi thanh toán, anh vào link em gửi đăng nhập ngân hàng để nhận lại tiền hoàn.",
+    "Bên em là điện lực, hộ nhà anh đang nợ cước tiền điện, nếu không thanh toán qua đường link trong hôm nay sẽ bị cắt điện.",
+    "Anh có thông báo phạt nguội vi phạm giao thông, anh truy cập đường link để tra cứu và nộp phạt, quá hạn sẽ bị tước bằng lái.",
+    "Em là nhân viên ngân hàng, hồ sơ vay {amount} của chị đã được duyệt lãi suất 0%, chị chuyển trước phí hồ sơ {amount2} để bên em giải ngân.",
+    "Hôm qua em chuyển nhầm {amount2} vào tài khoản anh, anh trả lại giúp em qua đường link này vì tài khoản em chưa liên kết VNeID.",
+    "Em là nhân viên bảo hiểm xã hội, chị cần cập nhật hồ sơ trên ứng dụng mới, chị tải app theo link và chụp hai mặt căn cước gửi qua Zalo.",
+    "Nhà mạng thông báo sim của anh sắp bị khóa vì chưa chuẩn hóa thuê bao, anh đọc giúp em mã sáu số vừa gửi để giữ số.",
+    "Em hỗ trợ kỹ thuật bên ngân hàng, điện thoại anh bị nhiễm mã độc, anh cài ứng dụng chia sẻ màn hình để em xử lý giúp.",
+    "Chị ơi em là người mua hàng, em đã chuyển tiền rồi, chị bấm vào link này đăng nhập ngân hàng để nhận tiền nha.",
+    "Anh quen em lâu rồi mà, em có gói hàng quà tặng gửi từ nước ngoài bị giữ ở hải quan, anh đóng giúp em phí thông quan {amount2}.",
 ]
 
 LEGIT_CALL_TEMPLATES = [
@@ -132,7 +154,47 @@ LEGIT_CALL_TEMPLATES = [
     "Alo, nhà hàng xác nhận bàn 6 người lúc 7h tối nay của anh, anh có thay đổi gì không ạ?",
     "Chị ơi lớp học tiếng Anh tuần này đổi sang tối thứ Năm, chị sắp xếp đi học giúp em nhé.",
     "Em chào anh, em gọi từ {bank}. Hệ thống ghi nhận anh vừa đăng nhập trên thiết bị mới, nếu không phải anh, anh vui lòng tự khóa tài khoản trong ứng dụng hoặc gọi tổng đài chính thức. Em không cần anh cung cấp mã gì cả.",
+    # Tình huống bình thường dễ bị cảnh báo nhầm (có từ khóa tiền bạc, ngân hàng, bệnh viện...)
+    "Mẹ ơi con khám xong ở bệnh viện rồi, bác sĩ bảo không sao, chiều con về nhà nha mẹ.",
+    "Chị ơi em giao hàng thu hộ {amount2}, chị chuẩn bị tiền mặt hoặc chuyển khoản khi nhận hàng giúp em nha.",
+    "Anh ơi tiền điện tháng này bao nhiêu để em chuyển khoản trả anh, anh gửi em số tài khoản qua tin nhắn nhé.",
+    "Em là nhân viên {bank}, em gọi nhắc khoản vay đến hạn, anh thanh toán trên ứng dụng chính thức, ngân hàng không yêu cầu cung cấp mã OTP.",
+    "Alo con ơi, mẹ chuyển tiền học phí vào tài khoản con rồi đó, con kiểm tra rồi đóng cho trường nha.",
+    "Chào chị, em là giáo viên chủ nhiệm, nhắc chị họp phụ huynh lúc 8 giờ sáng chủ nhật tại phòng học lớp 5A.",
+    "Anh ơi, công ty đã chuyển lương tháng này, anh kiểm tra tài khoản giúp em xem đã nhận được chưa nhé.",
+    "Dạ bên điện lực thông báo sáng mai từ 8 giờ đến 11 giờ khu vực nhà anh tạm ngừng cấp điện để bảo trì đường dây.",
+    "Chị ơi tuần sau mình đi du lịch, chị chuyển trước tiền cọc khách sạn cho nhóm nha, em gửi số tài khoản của khách sạn trong nhóm chat.",
+    "Chào anh, em bên chăm sóc khách hàng nhà mạng, gói cước của anh sắp hết hạn, anh có thể gia hạn trên ứng dụng chính thức của nhà mạng.",
 ]
+
+# Mô phỏng văn bản do bộ nhận dạng giọng nói (Whisper/PhoWhisper) tạo ra: không dấu câu, chữ thường,
+# thêm từ đệm, đôi khi mất dấu tiếng Việt hoặc đọc chữ viết tắt theo âm.
+STT_FILLERS = ["dạ", "à", "ờ", "ạ", "nha", "á", "thì", "là", "alo alo", "vâng"]
+STT_SOUNDS = [("OTP", "ô tê pê"), ("CVV", "xê vê vê"), ("Zalo", "da lô"), ("VNeID", "vê nê ai đi"), ("link", "lin")]
+SMALL_TALK = ["Alo anh có rảnh nói chuyện chút không ạ.", "Dạ chào chị, chị khỏe không ạ.",
+              "Alo alo nghe rõ không anh.", "Em xin lỗi đã làm phiền anh chị ạ.", ""]
+
+
+def stt_noise(text: str, rng: random.Random) -> str:
+    t = text
+    for a, b in STT_SOUNDS:
+        if a in t and rng.random() < 0.3:
+            t = t.replace(a, b)
+    t = re.sub(r"[.,!?;:\"]", " ", t).lower()
+    words = t.split()
+    out = []
+    for w in words:
+        if rng.random() < 0.03:  # mất từ
+            continue
+        out.append(w)
+        if rng.random() < 0.06:
+            out.append(rng.choice(STT_FILLERS))
+    t = " ".join(out)
+    if rng.random() < 0.3:  # nhận dạng ra chữ không dấu
+        from unicodedata import category, normalize
+        t = "".join(c for c in normalize("NFD", t.replace("đ", "d")) if category(c) != "Mn")
+    return t
+
 
 # Các cụm từ "nhiễu" thêm vào để câu đa dạng hơn
 SCAM_NOISE = ["Gấp!", "Khẩn cấp.", "Trong hôm nay.", "Không chia sẻ cuộc gọi này.", "Liên hệ ngay.",
@@ -174,8 +236,24 @@ def gen_sms_dataset(n=1600, seed=42):
     return gen_text_dataset(SCAM_SMS_TEMPLATES, LEGIT_SMS_TEMPLATES, n, seed)
 
 
-def gen_call_dataset(n=1400, seed=7):
-    return gen_text_dataset(SCAM_CALL_TEMPLATES, LEGIT_CALL_TEMPLATES, n, seed)
+def gen_call_dataset(n=3000, seed=7):
+    """Dữ liệu cuộc gọi: ~50% văn bản sạch, ~50% mô phỏng văn bản nhận dạng giọng nói (STT) có nhiễu,
+    một phần ghép thêm câu chào hỏi phía trước (hội thoại dài hơn)."""
+    df = gen_text_dataset(SCAM_CALL_TEMPLATES, LEGIT_CALL_TEMPLATES, n, seed)
+    rng = random.Random(seed)
+    texts, src = [], []
+    for t in df["text"]:
+        if rng.random() < 0.35:
+            t = rng.choice(SMALL_TALK) + " " + t
+        if rng.random() < 0.5:
+            t = stt_noise(t, rng)
+            src.append("stt")
+        else:
+            src.append("clean")
+        texts.append(t.strip())
+    df["text"] = texts
+    df["source"] = src
+    return df
 
 
 def gen_url_dataset(n=2000, seed=11) -> pd.DataFrame:

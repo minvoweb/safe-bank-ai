@@ -13,6 +13,8 @@ type Reply = {
   engine: string;
   suggestions: string[];
   masked: boolean;
+  emergency?: boolean;
+  sources?: { title: string; heading: string; source: string }[];
 };
 type Msg = { role: "user" | "assistant"; content: string; data?: Reply };
 
@@ -83,6 +85,9 @@ export default function SafeAiPage() {
                 {m.data?.masked && (
                   <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">🔒 Tin nhắn của bạn có mã/mật khẩu nên đã được che trước khi phân tích. Nếu đã lộ cho ai, hãy đổi mật khẩu và gọi ngân hàng ngay.</p>
                 )}
+                {m.data?.emergency && (
+                  <p className="rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white">🚨 KHẨN CẤP: làm ngay các bước đầu tiên bên dưới, rồi gọi tổng đài ngân hàng và Công an 113.</p>
+                )}
                 {m.data?.risk && (
                   <div className={`flex flex-wrap items-center gap-2 rounded-xl border p-3 ${RISK_BG[m.data.risk.level_code]}`}>
                     <RiskBadge code={m.data.risk.level_code} label={m.data.risk.level} />
@@ -100,6 +105,14 @@ export default function SafeAiPage() {
                         <RiskBadge code={t.level_code} label={t.level} />
                       </div>
                     ))}
+                  </div>
+                )}
+                {!!m.data?.sources?.length && (
+                  <div className="border-t border-slate-100 pt-2 text-xs text-slate-500">
+                    <p className="font-semibold">📚 Nguồn tham khảo trong Knowledge Base</p>
+                    <ul className="mt-1 list-disc pl-5">
+                      {m.data.sources.map((s, j) => <li key={j}>{s.heading || s.title} <span className="text-slate-400">({s.source})</span></li>)}
+                    </ul>
                   </div>
                 )}
                 {m.data && <p className="text-[11px] text-slate-400">Trả lời bởi: {m.data.engine}</p>}

@@ -19,7 +19,12 @@ export type RiskResult = {
   feature_importance?: Record<string, number>;
   info?: Record<string, unknown>;
   db?: { value: string; verified: number; community: number };
+  scenarios?: string[];
+  labels?: string[];
+  knowledge?: KnowledgeHit[];
 };
+
+export type KnowledgeHit = { title: string; source: string; text: string };
 
 export async function postJSON<T>(path: string, body: unknown): Promise<T> {
   let res: Response;

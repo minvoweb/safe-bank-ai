@@ -226,6 +226,24 @@ def ela_image(img: Image.Image, quality: int = 90):
     return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode(), unevenness
 
 
+def screen_noise_stats(img: Image.Image) -> tuple[float, float]:
+    """Chia ảnh thành ô 8×8. Trả về (tỉ lệ ô gần như một màu, tỉ lệ ô một màu TUYỆT ĐỐI trong số đó).
+    Ảnh chụp màn hình thật (kể cả đã nén JPEG) có nền một màu tuyệt đối → tỉ lệ thứ hai thường > 0,8.
+    Ảnh do AI vẽ "giống màn hình" (bill, tin nhắn giả) có nhiễu li ti trên nền → tỉ lệ thứ hai thấp."""
+    rgb = img.convert("RGB")
+    rgb.thumbnail((1200, 1200), Image.Resampling.NEAREST)
+    a = np.asarray(rgb).astype(np.int16)
+    h, w = (a.shape[0] // 8) * 8, (a.shape[1] // 8) * 8
+    if h < 16 or w < 16:
+        return 0.0, 1.0
+    b = a[:h, :w].reshape(h // 8, 8, w // 8, 8, 3)
+    rng = (b.max(axis=(1, 3)) - b.min(axis=(1, 3))).max(axis=-1)
+    exact = int((rng == 0).sum())
+    near = int(((rng > 0) & (rng <= 6)).sum())
+    total = rng.size
+    return (exact + near) / total, exact / max(exact + near, 1)
+
+
 def analyze_pixels(img: Image.Image, fmt: str):
     signals, safe, metrics = [], [], {}
     w, h = img.size
@@ -240,7 +258,17 @@ def analyze_pixels(img: Image.Image, fmt: str):
     # Ảnh chụp màn hình / đồ họa có nhiều vùng phẳng tuyệt đối → không áp dụng tiêu chí nhiễu cảm biến
     flat = float(np.mean((np.abs(np.diff(gray.astype(np.int16), axis=1)) == 0)))
     metrics["Tỉ lệ vùng phẳng"] = round(flat, 2)
-    graphic = flat > 0.45
+    lowvar, exact_ratio = screen_noise_stats(img)
+    metrics["Ô nền gần một màu"] = round(lowvar, 2)
+    metrics["Ô nền một màu tuyệt đối"] = round(exact_ratio, 2)
+    doc_like = flat > 0.45 or lowvar >= 0.25
+    screen_noise = lowvar >= 0.25 and exact_ratio < 0.6
+    if screen_noise:
+        s += 0.3
+        signals.append({"message": "Ảnh trông như ảnh chụp màn hình / hóa đơn nhưng nền có nhiễu li ti, không phẳng tuyệt đối như ảnh chụp màn hình gốc "
+                                   "– dấu hiệu ảnh được TẠO bằng AI, hoặc đã chỉnh sửa / chụp lại rồi xuất lại.",
+                        "evidence": f"chỉ {exact_ratio*100:.0f}% ô nền một màu tuyệt đối (ảnh chụp màn hình thật thường trên 80%)"})
+    graphic = flat > 0.45 and not screen_noise
     if graphic:
         safe.append("Ảnh giống ảnh chụp màn hình / đồ họa (nhiều vùng một màu) – các chỉ số nhiễu cảm biến không áp dụng.")
     elif sigma < 1.2:
@@ -269,7 +297,45 @@ def analyze_pixels(img: Image.Image, fmt: str):
         s += 0.1
         signals.append({"message": "Bản đồ ELA có vùng sáng lệch hẳn phần còn lại – có thể ảnh đã bị cắt ghép/chỉnh sửa cục bộ (xem ảnh ELA).",
                         "evidence": ""})
-    return {"score": float(np.clip(s, 0, 1)), "signals": signals, "safe": safe, "metrics": metrics, "ela": ela_url}
+    return {"score": float(np.clip(s, 0, 1)), "signals": signals, "safe": safe, "metrics": metrics, "ela": ela_url,
+            "doc_like": doc_like, "screen_noise": screen_noise}
+
+
+VISION_REVIEW_PROMPT = """Bạn là chuyên viên kiểm tra ảnh. Hãy quan sát ảnh và trả về JSON:
+{"is_document": true/false (ảnh là hóa đơn, biên lai chuyển khoản, ảnh chụp màn hình ứng dụng, giấy tờ),
+ "document_type": "mô tả ngắn",
+ "ai_cues": ["chỉ liệt kê dấu hiệu NHÌN THẤY RÕ thường gặp ở ảnh tạo bằng AI: chữ/số méo, nhòe, sai dấu tiếng Việt; logo sai; chi tiết vô nghĩa; tay/ngón/tai/răng biến dạng; ánh sáng, bóng đổ, phối cảnh không khớp; nền quá mịn"],
+ "edit_cues": ["chỉ liệt kê dấu hiệu chỉnh sửa NHÌN THẤY RÕ: font/cỡ chữ của một vùng khác phần còn lại, chữ không thẳng hàng, vùng nền lệch màu, viền cắt ghép"],
+ "assessment": "low" | "medium" | "high"}
+Không đoán khi không thấy rõ; nén ảnh, mờ, chụp màn hình có thể gây lỗi tương tự. Chỉ trả về JSON."""
+
+
+def vision_review(raw: bytes, mime: str) -> dict | None:
+    """Nhờ mô hình thị giác (Groq) quan sát dấu hiệu ảnh AI / chỉnh sửa. Đây là MỘT tín hiệu, không phải máy phán quyết."""
+    from . import statement  # dùng chung khóa và địa chỉ Groq
+    if not statement.GROQ_API_KEY:
+        return None
+    import json
+    import urllib.request
+    payload = {"model": statement.GROQ_VISION_MODEL, "temperature": 0, "response_format": {"type": "json_object"},
+               "messages": [{"role": "user", "content": [
+                   {"type": "text", "text": VISION_REVIEW_PROMPT},
+                   {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{base64.b64encode(raw).decode()}"}}]}]}
+    req = urllib.request.Request(statement.GROQ_CHAT_URL, data=json.dumps(payload).encode(), method="POST", headers={
+        "Authorization": f"Bearer {statement.GROQ_API_KEY}", "Content-Type": "application/json", "User-Agent": "safe-bank-ai/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            content = json.loads(r.read())["choices"][0]["message"]["content"]
+        content = re.sub(r"<think>.*?</think>", "", content, flags=re.S)
+        m = re.search(r"\{.*\}", content, re.S)
+        data = json.loads(m.group(0) if m else content)
+        return {"is_document": bool(data.get("is_document")), "document_type": str(data.get("document_type") or ""),
+                "ai_cues": [str(x) for x in (data.get("ai_cues") or [])][:5],
+                "edit_cues": [str(x) for x in (data.get("edit_cues") or [])][:5],
+                "assessment": str(data.get("assessment") or "low").lower()}
+    except Exception as e:
+        print("Groq vision (ảnh AI) lỗi:", e)
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -288,45 +354,86 @@ ADVICE = {
 }
 
 
-def analyze_image(raw: bytes) -> dict:
+def analyze_image(raw: bytes, use_vision: bool = True) -> dict:
     img = Image.open(io.BytesIO(raw))
     fmt = img.format or "?"
     img.load()
     meta = analyze_metadata(img, raw)
     pix = analyze_pixels(img, fmt)
     model_p, model_note = _model_probability(img)
+    vis = vision_review(raw, Image.MIME.get(fmt, "image/png")) if use_vision else None
 
     heuristic = pix["score"] + (0.1 if any("EXIF" in s["message"] for s in meta["signals"]) else 0)
     if meta["camera"]:
         heuristic -= 0.15
     heuristic = float(np.clip(heuristic, 0, 1))
+    vis_signals = []
+    vis_add = 0.0
+    if vis:
+        cues = vis["ai_cues"] + vis["edit_cues"]
+        for c in vis["ai_cues"]:
+            vis_signals.append({"message": f"AI thị giác nhận thấy dấu hiệu ảnh tổng hợp: {c}", "evidence": "Groq vision"})
+        for c in vis["edit_cues"]:
+            vis_signals.append({"message": f"AI thị giác nhận thấy dấu hiệu chỉnh sửa: {c}", "evidence": "Groq vision"})
+        if vis["assessment"] == "high" and cues:
+            vis_add = 0.25
+        elif vis["assessment"] == "medium" or cues:
+            vis_add = 0.1
 
     if model_p is not None:
-        score = 0.7 * model_p + 0.3 * heuristic
+        score = 0.7 * model_p + 0.3 * heuristic + vis_add
         if meta["camera"]:
             score -= 0.1
     else:
-        # Không có mô hình học sâu: các dấu vết điểm ảnh chỉ là dấu hiệu yếu → tối đa mức "Trung bình"
-        score = min(0.2 + heuristic, 0.6)
+        # Không có mô hình học sâu: dấu vết điểm ảnh là tín hiệu yếu → tối đa "Cần xác minh",
+        # trừ khi có từ 2 tín hiệu độc lập (vd nền nhiễu + AI thị giác).
+        n_indep = len(pix["signals"]) + (1 if vis_add >= 0.25 else 0)
+        cap = 0.75 if (n_indep >= 2 and (pix["screen_noise"] or vis_add >= 0.25)) else 0.59
+        score = min(0.2 + heuristic + vis_add, cap)
     if meta["strong_ai"]:
         score = max(score, 0.95)
     if meta["edited"]:
         score = max(score, 0.6)
+    # Không có thông tin nguồn gốc (máy ảnh / C2PA) → "Chưa xác định": không thể xác nhận ảnh là thật
+    no_provenance = not meta["camera"] and not meta["strong_ai"]
+    if no_provenance:
+        score = max(score, 0.3)
     score = float(np.clip(score, 0, 1))
     lv, code = level_of(score)
 
-    signals = meta["signals"] + pix["signals"]
+    signals = meta["signals"] + pix["signals"] + vis_signals
     if model_p is not None and model_p >= 0.5:
         signals.insert(0, {"message": f"Mô hình học sâu đánh giá {model_p*100:.0f}% khả năng ảnh do AI tạo ra.", "evidence": AI_MODEL_NAME})
-    safe = meta["safe"] + ([] if meta["strong_ai"] else pix["safe"])
+    safe = meta["safe"] + ([] if meta["strong_ai"] or pix["screen_noise"] else pix["safe"])
     if model_p is not None and model_p < 0.5:
         safe.insert(0, f"Mô hình học sâu đánh giá ảnh giống ảnh thật ({(1-model_p)*100:.0f}%).")
+    if no_provenance:
+        safe.append("Ảnh không có thông tin nguồn gốc (máy chụp, chứng chỉ C2PA) nên không thể xác nhận là ảnh thật. Thiếu metadata "
+                    "cũng KHÔNG chứng minh ảnh giả (mạng xã hội thường xóa metadata).")
 
+    # Ngôn ngữ kết luận theo tài liệu huấn luyện (mục 4.3)
+    if meta["strong_ai"]:
+        verdict = "Có dấu hiệu tổng hợp (AI) – có dấu vân tay công cụ AI trong file"
+    elif meta["edited"] or score >= 0.6:
+        verdict = "Có dấu hiệu chỉnh sửa / tổng hợp – xem các dấu hiệu bên dưới"
+    elif meta["camera"] and signals:
+        verdict = "Bằng chứng mâu thuẫn – có thông tin máy chụp nhưng cũng có dấu hiệu bất thường"
+    elif meta["camera"]:
+        verdict = "Có thông tin máy chụp (metadata vẫn có thể bị sửa)"
+    else:
+        verdict = "Chưa xác định – chưa đủ bằng chứng để kết luận ảnh thật hay giả"
+
+    advice = list(ADVICE[code])
+    if pix["doc_like"] or (vis and vis["is_document"]):
+        advice.insert(0, "Ảnh giống hóa đơn / ảnh chụp màn hình giao dịch: dùng chế độ “Ảnh hóa đơn chuyển khoản” để kiểm tra số tiền, "
+                         "mã giao dịch. Chỉ tin khi thấy tiền vào trong app ngân hàng của chính bạn.")
     return {
         "module": "image_check", "score": round(score, 3), "level": lv, "level_code": code,
         "ml_probability": round(model_p, 3) if model_p is not None else None,
         "model_used": AI_MODEL_NAME if model_p is not None else None, "model_note": model_note,
-        "signals": signals, "safe_signals": safe, "advice": ADVICE[code],
+        "signals": signals, "safe_signals": safe, "advice": advice, "verdict": verdict,
+        "looks_like_document": bool(pix["doc_like"] or (vis and vis["is_document"])), "vision": vis,
+        "screen_noise": bool(pix["screen_noise"]),
         "metadata": {"Định dạng": fmt, **meta["info"]}, "metrics": pix["metrics"], "ela_image": pix["ela"],
         "edited_software": meta["edited"], "ai_metadata": meta["strong_ai"],
     }

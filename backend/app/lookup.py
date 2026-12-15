@@ -15,9 +15,9 @@ from datetime import datetime, timezone
 from difflib import SequenceMatcher
 
 from . import reports
-from .analyzers import analyze_message, level_of
+from .analyzers import analyze_message, level_of, scenario_floor
 from .data_gen import LEGIT_DOMAINS
-from .features import normalize_text
+from .features import TEXT_RULES, explain_url, extract_urls, match_text_rules, normalize_text
 
 ADVICE_GENERIC = {
     "low": ["Chưa phát hiện dấu hiệu bất thường từ dữ liệu hiện có. Vẫn nên xác minh trực tiếp trước khi chuyển tiền."],
@@ -347,30 +347,120 @@ SUPPORT_WORDS = re.compile(r"ho ?tro|hotro|cskh|cham soc|support|24h|24/7|tong d
 INVEST_WORDS = re.compile(r"dau ?tu|x2|x3|loi nhuan|forex|coin|crypto|bitcoin|usdt|san giao dich|lai cao|kiem tien")
 
 
-def check_social(link: str):
+GOV_WORDS = re.compile(r"cong an|bo cong an|vien kiem sat|toa an|chinh phu|ubnd|cuc thue|bao hiem xa hoi|bhxh|vneid|dich vu cong|bo tai chinh")
+SHOP_WORDS = re.compile(r"(giam|sale|off) ?\d{2} ?%|gia (re|soc|si)|xa kho|thanh ly|dong gia|chi con \d+ (suat|san pham)")
+GROUP_LABELS = {
+    "G1": ("Yêu cầu thông tin xác thực nhạy cảm / chiếm quyền thiết bị", 25),
+    "G2": ("Yêu cầu chuyển tiền có tính ép buộc (gấp, đe dọa, giữ bí mật)", 20),
+    "G3": ("Mạo danh tổ chức (ngân hàng, cơ quan, thương hiệu)", 20),
+    "G4": ("Yêu cầu phí trước để nhận tiền / hoàn tiền / rút tiền", 15),
+    "G5": ("Đường link có dấu hiệu độc hại", 15),
+    "G6": ("Thông tin nhận tiền mâu thuẫn với trang", 5),
+}
+
+
+def _points_to_score(p: int) -> float:
+    """Thang sàng lọc trong hồ sơ Fanpage (0–24 / 25–49 / 50–74 / 75–100) → thang 0–1 của hệ thống."""
+    if p < 25:
+        return round(0.05 + p / 100, 3)
+    if p < 50:
+        return round(0.32 + (p - 25) / 25 * 0.26, 3)
+    if p < 75:
+        return round(0.62 + (p - 50) / 25 * 0.16, 3)
+    return round(min(0.98, 0.82 + (p - 75) / 100), 3)
+
+
+def check_social(link: str, page_name: str = "", content: str = "", beneficiary: str = ""):
+    """Kiểm tra Fanpage / tài khoản mạng xã hội theo "Hồ sơ nhận diện Fanpage có dấu hiệu lừa đảo".
+    Hệ thống KHÔNG truy cập Facebook: chỉ phân tích URL và nội dung người dùng dán vào."""
     db_res = reports.lookup("social", link)
     v = db_res["value"]
     add, signals, safe = reports.db_signals(db_res, "Tài khoản mạng xã hội")
-    s = add
     host = v.split("/")[0]
     platform = next((p for d, p in PLATFORMS.items() if host == d or host.endswith("." + d)), None)
-    info = {"Nền tảng": platform or "Không xác định"}
     handle = normalize_text(v.split("/", 1)[1] if "/" in v else v).replace(".", " ").replace("_", " ").replace("-", " ")
+    name_n = normalize_text(page_name)
+    ident = f"{handle} {name_n}"
+    groups: dict[str, str] = {}
+
+    def hit(g, msg, ev=""):
+        if g not in groups:
+            groups[g] = ev or msg
+        signals.append({"message": msg, "evidence": ev})
+
     if "." in host and not platform:
-        s = max(s, 0.5)
-        signals.append({"message": f"Đường link không thuộc mạng xã hội chính thức ({host}) – có thể là trang giả mạo đăng nhập Facebook/Zalo.",
-                        "evidence": host})
-    if BANK_WORDS.search(handle.replace(" ", "")) and SUPPORT_WORDS.search(handle):
-        s = max(s, 0.6)
-        signals.append({"message": "Tài khoản tự xưng “hỗ trợ / CSKH ngân hàng”. Ngân hàng chỉ có fanpage chính thức có dấu tích xanh, không nhắn tin trước xin thông tin thẻ, OTP.",
-                        "evidence": handle})
-    if re.search(r"lay lai tien|thu hoi|ho tro nan nhan|cuu ho", handle):
-        s = max(s, 0.65)
-        signals.append({"message": "Tài khoản quảng cáo “lấy lại tiền bị lừa” – đây là chiêu lừa đảo LẦN HAI nhắm vào nạn nhân.", "evidence": handle})
-    if INVEST_WORDS.search(handle):
-        s = max(s, 0.5)
-        signals.append({"message": "Tài khoản quảng bá đầu tư / kiếm tiền nhanh – dấu hiệu lừa đảo đầu tư.", "evidence": handle})
-    return _result("social_check", s if signals else 0.05, signals, safe, db_res, {"info": info})
+        hit("G5", f"Đường link không thuộc mạng xã hội chính thức ({host}) – có thể là trang giả mạo đăng nhập Facebook/Zalo.", host)
+    if BANK_WORDS.search(ident.replace(" ", "")) and (SUPPORT_WORDS.search(ident) or "ngan hang" in ident):
+        hit("G3", "Trang tự xưng ngân hàng / “hỗ trợ khách hàng ngân hàng”. Ngân hàng chỉ dùng fanpage chính thức dẫn về website chính thức, không nhắn tin trước xin thông tin thẻ, OTP.", ident.strip())
+    elif GOV_WORDS.search(ident):
+        hit("G3", "Trang dùng tên cơ quan nhà nước. Cơ quan chức năng thông báo trên cổng thông tin chính thức, không thu phí qua tin nhắn Fanpage.", ident.strip())
+    if re.search(r"lay lai tien|thu hoi (tien|tai san)|ho tro nan nhan|cuu ho|ho tro lua dao", ident + " " + normalize_text(content)):
+        hit("G4", "Trang “hỗ trợ lấy lại tiền bị lừa” – thường đòi phí hồ sơ, phí luật sư trước: chiêu lừa đảo LẦN HAI nhắm vào nạn nhân.", "lấy lại tiền")
+    invest = bool(INVEST_WORDS.search(ident))
+    scen = []
+    floor = 0.0
+
+    if content.strip():
+        cn = normalize_text(content)
+        codes = {h["code"]: h for h in match_text_rules(content, TEXT_RULES)}
+        floor, scen = scenario_floor(set(codes))
+        scen = list(scen)
+        if {"otp", "credentials", "remote_app"} & codes.keys() or re.search(r"ma khoi phuc|chup (man hinh )?(ung dung|app) ngan hang", cn):
+            h = codes.get("otp") or codes.get("credentials") or codes.get("remote_app")
+            hit("G1", h["message"] if h else "Đòi mã khôi phục / ảnh chụp ứng dụng ngân hàng.", h["evidence"] if h else "")
+        money = {"transfer", "fee_first"} & codes.keys() or re.search(r"chuyen khoan (truoc|ngay)|coc truoc|dat coc", cn)
+        if money and {"urgent", "threat", "secrecy"} & codes.keys():
+            hit("G2", "Thúc ép chuyển tiền (gấp, đe dọa hoặc yêu cầu giữ bí mật).", next(codes[c]["evidence"] for c in ("urgent", "threat", "secrecy") if c in codes))
+        if "fee_first" in codes or ("prize" in codes and money) or ("loan" in codes and money):
+            ev = (codes.get("fee_first") or codes.get("prize") or codes.get("loan"))["evidence"]
+            hit("G4", "Yêu cầu nộp phí / thuế / tiền mở khóa trước khi nhận tiền, quà, khoản vay hoặc hoàn tiền.", ev)
+        if "investment" in codes or invest:
+            invest = True
+        if "job_scam" in codes and money:
+            scen.append("Tuyển cộng tác viên / làm nhiệm vụ phải nạp tiền")
+            hit("G4", "Tuyển cộng tác viên nhưng yêu cầu đặt cọc / nạp tiền làm nhiệm vụ.", codes["job_scam"]["evidence"])
+        if SHOP_WORDS.search(cn) and money:
+            scen.append("Shop giá rẻ bất thường yêu cầu chuyển khoản / đặt cọc trước")
+            signals.append({"message": "Giá thấp bất thường kèm yêu cầu chuyển khoản/đặt cọc trước – ưu tiên thanh toán có bảo vệ (COD, sàn TMĐT).", "evidence": SHOP_WORDS.search(cn).group(0)})
+            groups.setdefault("G2", "giá rẻ + chuyển khoản trước")
+        for u in extract_urls(content)[:3]:
+            host_u = (u.split("//")[-1].split("/")[0].split("@")[-1].split(":")[0]).lower()
+            ds, dsig, _ = domain_signals(host_u)
+            reasons, _safe = explain_url(u)
+            if ds >= 0.6 or reasons:
+                hit("G5", f"Đường link trong nội dung trang có dấu hiệu đáng ngờ: {(dsig[0]['message'] if dsig else reasons[0])}", u)
+    if invest:
+        scen.append("Đầu tư / tiền ảo / ngoại hối lợi nhuận cao")
+        if "G4" not in groups and "G2" not in groups:
+            signals.append({"message": "Trang quảng bá đầu tư / kiếm tiền nhanh – kiểm tra giấy phép tại cơ quan quản lý, không dựa vào ảnh khoe lãi.", "evidence": ""})
+            groups.setdefault("G4", "đầu tư")
+    if beneficiary.strip() and page_name.strip():
+        if SequenceMatcher(None, normalize_text(beneficiary), name_n).ratio() < 0.5:
+            hit("G6", f"Tên người nhận tiền “{beneficiary}” không khớp tên trang “{page_name}” – cần lời giải thích/giấy tờ hợp lệ.", beneficiary)
+
+    points = sum(GROUP_LABELS[g][1] for g in groups)
+    s = max(add, _points_to_score(points), floor)
+    if "G3" in groups and "G2" not in groups and points < 25:
+        s = max(s, 0.45)  # mạo danh ngân hàng/cơ quan một mình đã cần xác minh
+    breakdown = [{"group": GROUP_LABELS[g][0], "points": GROUP_LABELS[g][1], "evidence": ev} for g, ev in groups.items()]
+    observed = {"Nền tảng": platform or "Không xác định", "Đường dẫn đã chuẩn hóa": v}
+    if page_name:
+        observed["Tên trang (người dùng cung cấp)"] = page_name
+    if beneficiary:
+        observed["Tên người nhận tiền"] = beneficiary
+    observed["Nội dung đã phân tích"] = f"{len(content.split())} từ" if content.strip() else "Không có (chỉ phân tích đường dẫn)"
+    safe.append("Không coi trang mới tạo, ít người theo dõi hay không có tích xanh là bằng chứng lừa đảo (theo hồ sơ nhận diện Fanpage).")
+    limits = ["SAFE BANK AI không truy cập trực tiếp Facebook/Zalo; chỉ phân tích đường dẫn và nội dung bạn cung cấp.",
+              "Điểm là quy tắc sàng lọc thử nghiệm, không phải xác suất trang lừa đảo."]
+    if not content.strip():
+        limits.append("Chưa có nội dung bài đăng / tin nhắn: hãy dán thêm để đánh giá đầy đủ hơn.")
+    advice = ["Tự mở ứng dụng hoặc website chính thức của tổ chức (tìm độc lập, không dùng link do trang cung cấp) để đối chiếu.",
+              "Xem mục “Tính minh bạch của Trang” trên Facebook: ngày tạo, lịch sử đổi tên, quốc gia quản trị.",
+              "Không cung cấp OTP, mật khẩu, mã khôi phục; không chuyển tiền trước khi xác minh.",
+              "Nếu đã chuyển tiền: gọi ngay tổng đài ngân hàng (số in sau thẻ) và lưu bằng chứng để trình báo công an."]
+    return _result("social_check", s if signals else 0.05, signals, safe, db_res,
+                   {"info": observed, "points": points, "breakdown": breakdown, "scenarios": scen, "limits": limits},
+                   advice=advice if s >= 0.3 else None)
 
 
 # ---------------------------------------------------------------------------

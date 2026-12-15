@@ -288,7 +288,12 @@ Hãy trích xuất TẤT CẢ giao dịch nhìn thấy, trả về JSON đúng d
  "amount_in_words": "số tiền viết bằng chữ nếu có trên ảnh, nguyên văn, nếu không có thì để rỗng",
  "transaction_id": "mã giao dịch / mã tham chiếu nguyên văn, nếu không có thì để rỗng",
  "status": "trạng thái giao dịch nguyên văn (ví dụ: Thành công, Đang xử lý)",
- "visual_anomalies": ["chỉ liệt kê bất thường NHÌN THẤY RÕ cho thấy ảnh bị chỉnh sửa: font chữ/cỡ chữ/độ đậm của số tiền hoặc tên khác phần còn lại, chữ không thẳng hàng, nền xung quanh một vùng chữ bị lệch màu, nhòe hoặc răng cưa cục bộ. Nếu không có thì để mảng rỗng"]}
+ "visual_anomalies": ["chỉ liệt kê bất thường NHÌN THẤY RÕ cho thấy ảnh bị chỉnh sửa: font chữ/cỡ chữ/độ đậm của số tiền hoặc tên khác phần còn lại, chữ không thẳng hàng, nền xung quanh một vùng chữ bị lệch màu, nhòe hoặc răng cưa cục bộ. Nếu không có thì để mảng rỗng"],
+ "bank_name": "tên ngân hàng / ứng dụng hiển thị trên ảnh",
+ "text_issues": ["chữ/số bị méo, nhòe, sai chính tả, sai dấu tiếng Việt, ký tự vô nghĩa (dấu hiệu ảnh tạo bằng AI). Rỗng nếu không thấy"],
+ "layout_issues": ["các mục không thẳng hàng, khoảng cách không đều, cỡ chữ không thống nhất. Rỗng nếu không thấy"],
+ "logo_issues": ["logo/biểu tượng ngân hàng sai thiết kế, méo, sai màu. Rỗng nếu không thấy"],
+ "amount_consistent": "true nếu số tiền ở mọi vị trí trên ảnh giống nhau, false nếu khác nhau, null nếu chỉ có một vị trí"}
 Quy tắc: amount là số nguyên VND không dấu phân cách; direction là "out" nếu tiền chuyển đi/trừ tiền (-), "in" nếu nhận tiền (+);
 is_receipt = true nếu ảnh là màn hình/biên lai của MỘT giao dịch chuyển tiền; nếu không thấy giờ thì ghi "dd/mm/yyyy";
 không bịa thông tin không có trong ảnh. Chỉ trả về JSON."""
@@ -320,7 +325,8 @@ def _groq_vision(raw: bytes, mime: str) -> tuple[list[dict], dict]:
         txs.append({"time": when, "has_time": has_time, "amount": abs(amount),
                     "direction": "in" if str(t.get("direction", "out")).lower().startswith("in") else "out",
                     "counterparty": str(t.get("counterparty") or ""), "description": str(t.get("description") or "")})
-    info = {k: data.get(k) for k in ("amount_in_words", "transaction_id", "status", "visual_anomalies", "is_receipt")}
+    info = {k: data.get(k) for k in ("amount_in_words", "transaction_id", "status", "visual_anomalies", "is_receipt", "bank_name",
+                                     "text_issues", "layout_issues", "logo_issues", "amount_consistent")}
     if info.get("is_receipt") is None:
         info["is_receipt"] = len(txs) == 1
     return txs, info
