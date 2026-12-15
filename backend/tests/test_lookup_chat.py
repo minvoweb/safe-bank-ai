@@ -172,3 +172,21 @@ def test_social_login_wall_not_scam(monkeypatch):
     monkeypatch.setattr(webcheck, "fetch", lambda url, *a, **k: {"ok": True, "html": html2, "final_url": url})
     r2 = lookup.check_social("https://www.facebook.com/laylaitienbilua")
     assert r2["risk"]["score"] >= 25
+
+
+def test_social_profile_trust_clone_vs_real():
+    """Trang clone (mới lập, ít bài, toàn cho vay, không mặt người, không tương tác, đổi tên nhiều) → điểm tin cậy thấp, sàn Rủi ro cao;
+    trang lâu năm có tương tác → tin cậy; không có thông tin → không chấm (không đoán)."""
+    from app import lookup
+    clone = {"age_months": "<3", "posts": 6, "money_ratio": "high", "loan_focus": True, "avatar_face": False,
+             "interaction": "none", "followers": 20000, "name_changes": 3, "ads_only": True}
+    r = lookup.check_social("facebook.com/vay-nhanh-24h", "Vay Nhanh 24h", fetch=False, page_info=clone)
+    t = r["trust"] if "trust" in r else r["details"]["trust"]
+    assert t["trust"] < 30 and r["score"] >= 0.5 and r["risk"]["floor"]
+    good = {"age_months": ">3y", "posts": 500, "money_ratio": "none", "avatar_face": True, "interaction": "high", "name_changes": 0}
+    r = lookup.check_social("facebook.com/tiem-banh-nha-lan", "Tiệm bánh nhà Lan", fetch=False, page_info=good)
+    t = r["trust"] if "trust" in r else r["details"]["trust"]
+    assert t["trust"] >= 75 and r["score"] < 0.25
+    r = lookup.check_social("facebook.com/tiem-banh-nha-lan", "Tiệm bánh nhà Lan", fetch=False)
+    t = r["trust"] if "trust" in r else r["details"]["trust"]
+    assert t["trust"] is None

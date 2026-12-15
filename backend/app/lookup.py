@@ -14,7 +14,7 @@ import time
 import urllib.request
 from difflib import SequenceMatcher
 
-from . import emailauth, intent, net, reports, reputation, webcheck
+from . import social_trust, emailauth, intent, net, reports, reputation, webcheck
 from .analyzers import _s_from, analyze_message, content_criteria as _content_criteria, level_of, scenario_floor
 from .data_gen import LEGIT_DOMAINS
 from .risk_engine import Risk, apply, now_iso
@@ -691,7 +691,7 @@ def fetch_social_public(v: str) -> dict:
 
 
 def check_social(link: str, page_name: str = "", content: str = "", beneficiary: str = "", fetch: bool = True, image_text: str = "",
-                 official_site: str = ""):
+                 official_site: str = "", page_info: dict | None = None, vision_profile: dict | None = None):
     """Kiểm tra Fanpage / tài khoản mạng xã hội theo "Hồ sơ nhận diện Fanpage có dấu hiệu lừa đảo".
     Nguồn nội dung: (1) phần công khai đọc được của trang, (2) nội dung người dùng dán, (3) chữ đọc từ ảnh chụp trang."""
     pub = fetch_social_public(reports.normalize("social", link)) if fetch and link.strip() else {"ok": False, "reason": "không yêu cầu đọc trang"}
@@ -820,6 +820,27 @@ def check_social(link: str, page_name: str = "", content: str = "", beneficiary:
     else:
         for c in ("money_request", "suspicious_ads"):
             rk.unknown(c, "Chưa đọc được nội dung trang – hãy dán nội dung hoặc tải ảnh chụp trang.")
+    # Hồ sơ trang: điểm tin cậy (trang clone: mới lập, ít bài, toàn chuyện tiền/cho vay, không mặt người, ít tương tác...)
+    pfacts, psrc = social_trust.merge(social_trust.normalize_facts(page_info), vision_profile or {})
+    cmr = (profile["money_ratio"] if profile and profile["sentences"] >= 4 else None)
+    trust = social_trust.score(pfacts, psrc, content_money_ratio=cmr)
+    ts = social_trust.risk_s(trust)
+    if ts is None:
+        rk.unknown("profile_trust", "Chưa đủ thông tin hồ sơ trang (ngày tạo, số bài, tương tác...) – điền nhanh ở mục “Thông tin về trang” hoặc tải ảnh chụp trang.")
+    elif ts == 0:
+        rk.checked("profile_trust", f"Hồ sơ trang đáng tin (điểm tin cậy {trust['trust']}/100)", source="Điểm tin cậy hồ sơ trang", tier="user")
+    else:
+        bad = [i["note"] for i in trust["items"] if i["verdict"] == "bad"] or [i["note"] for i in trust["items"] if i["verdict"] == "warn"]
+        rk.hit("profile_trust", ts, f"Điểm tin cậy hồ sơ trang {trust['trust']}/100 ({trust['level']}): " + "; ".join(bad[:3]),
+               "", source="Điểm tin cậy hồ sơ trang (" + ", ".join(sorted(set(psrc.values()) | ({"Phân tích nội dung trang"} if cmr is not None else set()))) + ")",
+               tier="user", signal=False)
+        # Nhiều dấu hiệu hồ sơ cùng lúc: nâng điểm sàn (không dùng một dấu hiệu đơn lẻ)
+        if trust["trust"] < 30 and trust.get("bad_count", 0) >= 3:
+            rk.floor(50, f"hồ sơ trang có {trust['bad_count']} dấu hiệu giống trang clone (điểm tin cậy {trust['trust']}/100)")
+        elif trust["trust"] < 50 and sum(1 for i in trust["items"] if i["verdict"] != "good") >= 3:
+            rk.floor(25, f"hồ sơ trang kém tin cậy (điểm tin cậy {trust['trust']}/100)")
+        if trust["trust"] < 50:
+            signals.append({"message": f"Hồ sơ trang kém tin cậy ({trust['trust']}/100): " + "; ".join(bad[:3]), "evidence": ""})
     # Thông tin liên hệ: tên người nhận tiền + link về website chính thức
     official_host = webcheck.registrable(re.sub(r"^https?://", "", official_site.strip().lower()).split("/")[0]) if official_site.strip() else ""
     links = extract_urls(content) if content.strip() else []
@@ -852,7 +873,7 @@ def check_social(link: str, page_name: str = "", content: str = "", beneficiary:
     observed["Đọc trang công khai"] = "Đọc được" if pub.get("ok") else f"Không đọc được – {pub.get('reason')}"
     if pub.get("meta", {}).get("og:title"):
         observed["Tên trang (thẻ công khai)"] = pub["meta"]["og:title"]
-    safe.append("Không coi trang mới tạo, ít người theo dõi hay không có tích xanh là bằng chứng lừa đảo (theo hồ sơ nhận diện Fanpage).")
+    safe.append("Trang mới tạo, ít bài hay ít tương tác chỉ làm GIẢM điểm tin cậy, không tự nó chứng minh trang lừa đảo.")
     limits = ["Facebook, TikTok, Zalo không có API công khai cho người ngoài để xác minh chủ sở hữu Trang; hệ thống không đoán phần không đọc được.",
               "Facebook thường chặn đọc khi chưa đăng nhập; khi đó chỉ phân tích đường dẫn, nội dung bạn dán và ảnh chụp trang."]
     if not content.strip():
@@ -879,7 +900,7 @@ def check_social(link: str, page_name: str = "", content: str = "", beneficiary:
               "Nếu đã chuyển tiền: gọi ngay tổng đài ngân hàng (số in sau thẻ) và lưu bằng chứng để trình báo công an."]
     return _finish("social_check", rk, safe, db_res,
                    {"info": observed, "points": points, "breakdown": breakdown, "scenarios": scen, "transparency_guide": transparency,
-                    "topic_profile": profile, "intent": it, "public_read": bool(pub.get("ok")), "report_history": history},
+                    "topic_profile": profile, "intent": it, "trust": trust, "public_read": bool(pub.get("ok")), "report_history": history},
                    valid, ownership, limits, advice=advice, other_signals=signals)
 
 

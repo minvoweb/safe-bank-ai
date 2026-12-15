@@ -33,12 +33,13 @@
       {"id": "sensitive_collection", "label": "Thu thập thông tin nhạy cảm bất thường", "weight": 20},
       {"id": "suspicious_domain", "label": "Tên miền có dấu hiệu giả mạo", "weight": 15},
       {"id": "content_conflict", "label": "Nội dung và thông tin liên hệ mâu thuẫn", "weight": 10}]},
-    "social": {"title": "Mạng xã hội", "origin": "Đặc tả SAFE TRANSFER (bảng E)", "criteria": [
+    "social": {"title": "Mạng xã hội", "origin": "Đặc tả SAFE TRANSFER (bảng E) + tiêu chí hồ sơ trang (nhóm bổ sung 15/12)", "criteria": [
       {"id": "verified_warning", "label": "Có cảnh báo lừa đảo được xác minh", "weight": 30},
-      {"id": "brand_impersonation", "label": "Giả mạo thương hiệu hoặc tổ chức", "weight": 25},
+      {"id": "brand_impersonation", "label": "Giả mạo thương hiệu hoặc tổ chức", "weight": 20},
       {"id": "money_request", "label": "Yêu cầu chuyển tiền bất thường", "weight": 20},
-      {"id": "suspicious_ads", "label": "Nội dung quảng cáo đáng ngờ", "weight": 15},
-      {"id": "contact_inconsistent", "label": "Thông tin liên hệ không nhất quán", "weight": 10}]},
+      {"id": "profile_trust", "label": "Hồ sơ trang kém tin cậy (giống trang clone)", "weight": 15},
+      {"id": "suspicious_ads", "label": "Nội dung quảng cáo đáng ngờ", "weight": 10},
+      {"id": "contact_inconsistent", "label": "Thông tin liên hệ không nhất quán", "weight": 5}]},
     "email": {"title": "Email", "origin": "Đặc tả SAFE TRANSFER (bảng F)", "criteria": [
       {"id": "domain_spoof", "label": "Giả mạo tên miền tổ chức", "weight": 25},
       {"id": "malicious_link", "label": "Liên kết độc hại", "weight": 25},

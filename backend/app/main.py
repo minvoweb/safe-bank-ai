@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from . import chat as chatbot
-from . import db, image_check, intent, knowledge, lookup, net, reports, reputation, risk_engine, speech, statement
+from . import db, image_check, intent, knowledge, lookup, net, reports, reputation, risk_engine, social_trust, speech, statement
 from .analyzers import analyze_call, analyze_message, analyze_transaction, models
 from .train import MODEL_DIR
 
@@ -324,6 +324,7 @@ class SocialIn(BaseModel):
     content: str = Field("", max_length=6000)
     beneficiary: str = Field("", max_length=150)
     official_site: str = Field("", max_length=200)
+    page_info: dict | None = None  # điểm tin cậy hồ sơ trang: age_months, posts, money_ratio, loan_focus, avatar_face, interaction...
 
 
 class EmailIn(BaseModel):
@@ -380,14 +381,16 @@ def check_qr(file: UploadFile | None = File(None), text: str = Form(""), expecte
 
 @app.post("/api/check/social")
 def check_social(body: SocialIn):
-    r = lookup.check_social(body.link, body.page_name, body.content, body.beneficiary, official_site=body.official_site)
+    info = {k: v for k, v in (body.page_info or {}).items() if k in social_trust.FIELDS and isinstance(v, (str, int, float, bool))}
+    r = lookup.check_social(body.link, body.page_name, body.content, body.beneficiary, official_site=body.official_site, page_info=info)
     db.log_scan("social_check", r["level_code"], r["score"], body.link[:40])
     return with_kb(r, "social", body.page_name + " " + body.content + " " + body.link)
 
 
 @app.post("/api/check/social-image")
 async def check_social_image(file: UploadFile = File(...), link: str = Form(""), page_name: str = Form(""),
-                             content: str = Form(""), beneficiary: str = Form(""), official_site: str = Form("")):
+                             content: str = Form(""), beneficiary: str = Form(""), official_site: str = Form(""),
+                             page_info: str = Form("")):
     """Ảnh chụp màn hình trang mạng xã hội → đọc chữ → phân tích như nội dung trang."""
     raw = await file.read()
     if len(raw) > 10 * 1024 * 1024:
@@ -396,8 +399,14 @@ async def check_social_image(file: UploadFile = File(...), link: str = Form(""),
         text, reader = statement.image_to_text(raw, file.content_type or "image/png")
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, f"Không đọc được chữ trong ảnh: {e}")
+    try:
+        info = json.loads(page_info) if page_info.strip() else {}
+        info = {k: v for k, v in info.items() if k in social_trust.FIELDS and isinstance(v, (str, int, float, bool))} if isinstance(info, dict) else {}
+    except ValueError:
+        info = {}
+    vis = social_trust.vision_facts(raw, file.content_type or "image/png")
     r = lookup.check_social(link or "facebook.com/khong-ro", page_name, content[:6000], beneficiary, fetch=bool(link), image_text=text[:6000],
-                           official_site=official_site[:200])
+                           official_site=official_site[:200], page_info=info, vision_profile=vis)
     r["image_text"] = text[:3000]
     r["image_reader"] = reader
     db.log_scan("social_check", r["level_code"], r["score"], (link or "anh")[:40])

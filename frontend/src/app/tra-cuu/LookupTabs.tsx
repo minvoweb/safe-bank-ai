@@ -71,6 +71,7 @@ export default function LookupTabs() {
   const [eml, setEml] = useState<File | null>(null);
   const [social, setSocial] = useState("");
   const [page, setPage] = useState({ page_name: "", content: "", beneficiary: "" });
+  const [info, setInfo] = useState<Record<string, string>>({});
   const [mail, setMail] = useState({ sender: "", subject: "", body: "" });
 
   function switchTab(t: Tab) {
@@ -112,8 +113,9 @@ export default function LookupTabs() {
         fd.append("link", social);
         Object.entries(page).forEach(([k, v]) => fd.append(k, v));
         fd.append("official_site", officialSite);
+        fd.append("page_info", JSON.stringify(infoPayload(info)));
         run(() => postForm("/api/check/social-image", fd));
-      } else run(() => postJSON("/api/check/social", { link: social, ...page, official_site: officialSite }));
+      } else run(() => postJSON("/api/check/social", { link: social, ...page, official_site: officialSite, page_info: infoPayload(info) }));
     }
     if (tab === "email") run(() => postJSON("/api/check/email", mail));
     if (tab === "qr") {
@@ -279,15 +281,18 @@ export default function LookupTabs() {
                   fd.append("file", f, f.name); fd.append("link", social);
                   Object.entries(page).forEach(([k, v]) => fd.append(k, v));
                   fd.append("official_site", officialSite);
+                  fd.append("page_info", JSON.stringify(infoPayload(info)));
                   run(() => postForm("/api/check/social-image", fd));
                 }} />
+              <PageInfoForm info={info} setInfo={setInfo} />
               {shot && <button type="button" className="text-xs text-red-600" onClick={() => setShot(null)}>Bỏ ảnh</button>}
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="chip" onClick={() => { setSocial("facebook.com/dautu.thongminh.vn"); setPage({ page_name: "Đầu tư thông minh", content: "Tham gia nhóm kín của chuyên gia, lãi 5% mỗi ngày. Nạp tối thiểu 2 triệu. Rút tiền trong 5 phút. Cam kết hoàn vốn 100%. Hôm qua anh Hùng lãi 30 triệu. Inbox để được hướng dẫn qua Telegram.", beneficiary: "" }); }}>Trang “đầu tư” nói toàn chuyện tiền</button>
                 <button type="button" className="chip" onClick={() => { setSocial("facebook.com/hotro.khachhang.nganhang24h"); setPage({ page_name: "", content: "", beneficiary: "" }); }}>Fanpage “hỗ trợ ngân hàng”</button>
                 <button type="button" className="chip" onClick={() => { setSocial("facebook.com/hotrothuhoitien.vn"); setPage({ page_name: "Hỗ trợ thu hồi tiền bị lừa", content: "Cam kết lấy lại 100% tiền bị lừa. Chị đóng phí hồ sơ 2 triệu và gửi mã OTP để bên em xác minh tài khoản.", beneficiary: "" }); }}>Trang “lấy lại tiền bị lừa”</button>
                 <button type="button" className="chip" onClick={() => { setSocial("facebook.com/shopgiaydep.sale"); setPage({ page_name: "Shop Giày Dép Sale", content: "Xả kho giảm 70% chỉ hôm nay, chuyển khoản trước giữ hàng gấp kẻo hết.", beneficiary: "NGUYEN VAN B" }); }}>Shop giá rẻ đòi cọc</button>
-                <button type="button" className="chip" onClick={() => { setSocial("https://www.facebook.com/nguyen.van.an.1999"); setPage({ page_name: "", content: "", beneficiary: "" }); }}>Trang cá nhân</button>
+                <button type="button" className="chip" onClick={() => { setSocial("https://www.facebook.com/nguyen.van.an.1999"); setPage({ page_name: "", content: "", beneficiary: "" }); setInfo({}); }}>Trang cá nhân</button>
+                <button type="button" className="chip" onClick={() => { setSocial("facebook.com/vaynhanh.giaingan24h"); setPage({ page_name: "Vay Nhanh Giải Ngân 24h", content: "", beneficiary: "" }); setInfo({ age_months: "<3", posts: "<10", money_ratio: "high", loan_focus: "yes", avatar_face: "no", interaction: "none", name_changes: "2+", ads_only: "yes", comments_off: "yes" }); }}>Trang “cho vay” giống trang clone</button>
               </div>
             </>
           )}
@@ -362,7 +367,78 @@ export default function LookupTabs() {
   );
 }
 
+// ---- Điểm tin cậy hồ sơ trang ----
+const INFO_ROWS: { key: string; q: string; opts: [string, string][] }[] = [
+  { key: "age_months", q: "Trang lập được bao lâu?", opts: [["<3", "Dưới 3 tháng"], ["3-12", "3–12 tháng"], ["1-3y", "1–3 năm"], [">3y", "Trên 3 năm"]] },
+  { key: "posts", q: "Trang có bao nhiêu bài đăng?", opts: [["<10", "Dưới 10"], ["10-30", "10–30"], [">30", "Trên 30"]] },
+  { key: "money_ratio", q: "Bài đăng nói về tiền, kiếm tiền, đầu tư?", opts: [["none", "Hầu như không"], ["medium", "Khá nhiều"], ["high", "Gần như toàn bộ"]] },
+  { key: "loan_focus", q: "Trang chuyên cho vay / hỗ trợ vay?", opts: [["yes", "Có"], ["no", "Không"]] },
+  { key: "avatar_face", q: "Ảnh đại diện có mặt người thật?", opts: [["yes", "Có"], ["no", "Không (logo, ảnh mạng…)"]] },
+  { key: "interaction", q: "Bài đăng có nhiều người thích, bình luận?", opts: [["none", "Gần như không"], ["low", "Ít"], ["high", "Nhiều, đều đặn"]] },
+  { key: "name_changes", q: "Trang từng đổi tên? (xem “Tính minh bạch của Trang”)", opts: [["0", "Chưa đổi"], ["1", "1 lần"], ["2+", "2 lần trở lên"]] },
+  { key: "ads_only", q: "Trang chỉ toàn bài quảng cáo?", opts: [["yes", "Có"], ["no", "Không"]] },
+  { key: "comments_off", q: "Bình luận bị tắt / ẩn?", opts: [["yes", "Có"], ["no", "Không"]] },
+];
+
+function infoPayload(info: Record<string, string>) {
+  const out: Record<string, string | number | boolean> = {};
+  for (const [k, v] of Object.entries(info)) {
+    if (!v) continue;
+    if (k === "posts") out[k] = v === "<10" ? 5 : v === "10-30" ? 20 : 100;
+    else if (k === "name_changes") out[k] = v === "2+" ? 2 : Number(v);
+    else if (k === "interaction") out[k] = v === "high" ? "high" : v;
+    else if (v === "yes" || v === "no") out[k] = v === "yes";
+    else out[k] = v;
+  }
+  return out;
+}
+
+function PageInfoForm({ info, setInfo }: { info: Record<string, string>; setInfo: (x: Record<string, string>) => void }) {
+  const n = Object.values(info).filter(Boolean).length;
+  return (
+    <details className="rounded-xl border border-slate-200 p-3" open={n > 0}>
+      <summary className="cursor-pointer text-sm font-bold text-navy">Thông tin về trang (tùy chọn) – để chấm điểm tin cậy, nhận ra trang clone{n > 0 && ` · đã chọn ${n}`}</summary>
+      <p className="mt-1 text-xs text-slate-500">Bấm chọn điều bạn thấy trên trang. Không chắc thì bỏ qua – hệ thống không đoán. Tải ảnh chụp trang thì AI tự đọc thêm.</p>
+      <div className="mt-2 space-y-2">
+        {INFO_ROWS.map((r) => (
+          <div key={r.key}>
+            <div className="text-sm text-slate-700">{r.q}</div>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {r.opts.map(([v, label]) => (
+                <button key={v} type="button" onClick={() => setInfo({ ...info, [r.key]: info[r.key] === v ? "" : v })}
+                  className={`rounded-lg border px-2.5 py-1 text-sm ${info[r.key] === v ? "border-navy bg-navy text-white" : "border-slate-300 bg-white text-slate-700"}`}>{label}</button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      {n > 0 && <button type="button" className="mt-2 text-xs text-red-600" onClick={() => setInfo({})}>Xóa các lựa chọn</button>}
+    </details>
+  );
+}
+
+type TrustItem = { key: string; label: string; verdict: "good" | "warn" | "bad"; note: string; source: string };
+type Trust = { trust: number | null; level: string; items: TrustItem[]; note: string };
+
+function TrustPanel({ t }: { t: Trust }) {
+  const color = t.trust == null ? "bg-slate-300" : t.trust >= 75 ? "bg-emerald-500" : t.trust >= 50 ? "bg-amber-400" : t.trust >= 30 ? "bg-orange-500" : "bg-red-600";
+  const icon = { good: "✅", warn: "⚠️", bad: "❌" };
+  return (
+    <div className="rounded-xl border border-slate-200 p-3 text-sm">
+      <h3 className="font-bold text-slate-900">Điểm tin cậy của trang: {t.trust == null ? "chưa đủ thông tin" : `${t.trust}/100 – ${t.level}`}</h3>
+      {t.trust != null && <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100"><div className={`h-full ${color}`} style={{ width: `${Math.max(4, t.trust)}%` }} /></div>}
+      {t.items.length > 0 && (
+        <ul className="mt-2 space-y-1">
+          {t.items.map((i) => <li key={i.key} className="text-slate-700">{icon[i.verdict]} {i.note}{i.source && <span className="text-xs text-slate-400"> ({i.source})</span>}</li>)}
+        </ul>
+      )}
+      <p className="mt-2 text-xs text-slate-500">{t.note}</p>
+    </div>
+  );
+}
+
 type SocialExtra = RiskResult & {
+  trust?: Trust;
   points: number; breakdown: { group: string; points: number; evidence: string }[]; transparency_guide?: string[];
   topic_profile?: { sentences: number; money_sentences: number; money_ratio: number; topics: { topic: string; count: number; example: string }[] } | null;
   image_text?: string; image_reader?: string;
@@ -382,6 +458,7 @@ function SocialPanel({ r }: { r: SocialExtra }) {
   const tp = r.topic_profile;
   return (
     <div className="space-y-3">
+      {r.trust && <TrustPanel t={r.trust} />}
       {tp && (
         <div className="rounded-xl border border-slate-200 p-3 text-sm">
           <h3 className="font-bold text-slate-900">Trang hay nói về điều gì? ({tp.money_sentences}/{tp.sentences} câu liên quan tới tiền)</h3>
