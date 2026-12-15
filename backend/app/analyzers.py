@@ -32,7 +32,7 @@ def level_of(score: float):
 # nhưng mô hình (huấn luyện trên dữ liệu giả lập) vẫn chấm thấp.
 # ---------------------------------------------------------------------------
 IMPERSONATE = {"authority", "impersonate_bank", "relative", "family_emergency", "org_impersonation"}
-MONEY = {"transfer", "fee_first"}
+MONEY = {"transfer", "fee_first", "pay_to_receive"}
 SCENARIOS = [
     # (điểm sàn, điều kiện, tên kịch bản)
     (0.85, lambda c: "otp" in c, "Xin mã OTP / mã xác thực (F02 – giả danh ngân hàng, chiếm đoạt tài khoản)"),
@@ -44,10 +44,13 @@ SCENARIOS = [
     (0.75, lambda c: c & MONEY and "secrecy" in c, "Yêu cầu chuyển tiền và giữ bí mật"),
     (0.7, lambda c: "suspicious_link" in c and c & (IMPERSONATE | {"delivery_refund", "threat", "prize", "card_upgrade"}),
      "Gửi link / QR kèm mạo danh hoặc đe dọa (phishing – F02, F10)"),
-    (0.7, lambda c: "investment" in c and c & (MONEY | {"prize"}), "Mời đầu tư lợi nhuận cao, nạp tiền (F04)"),
-    (0.7, lambda c: "job_scam" in c and c & MONEY, "Việc làm online, nạp tiền làm nhiệm vụ (F06)"),
-    (0.65, lambda c: "prize" in c and c & MONEY, "Trúng thưởng / quà tặng nhưng phải đóng phí trước (F08)"),
-    (0.65, lambda c: "loan" in c and c & MONEY, "Hứa giải ngân khoản vay nhưng đòi phí trước"),
+    (0.75, lambda c: "investment" in c and c & (MONEY | {"prize"}), "Mời đầu tư lợi nhuận cao, nạp tiền (F04)"),
+    (0.8, lambda c: "job_scam" in c and c & MONEY, "Việc làm online, nạp tiền làm nhiệm vụ (F06)"),
+    (0.8, lambda c: "prize" in c and c & MONEY, "Trúng thưởng / quà tặng nhưng phải đóng phí trước (F08)"),
+    (0.8, lambda c: "customs_gift" in c and c & (MONEY | {"prize"}), "Quà từ nước ngoài bị “hải quan giữ”, đòi phí (lừa tình cảm)"),
+    (0.8, lambda c: "pay_to_receive" in c, "Bắt nộp tiền trước mới được nhận thưởng / quà / tiền / khoản vay (lừa ứng trước phí)"),
+    (0.65, lambda c: "shop_deposit" in c, "Mua hàng online bị đòi cọc / chuyển khoản trước"),
+    (0.75, lambda c: "loan" in c and c & MONEY, "Hứa giải ngân khoản vay nhưng đòi phí trước"),
     (0.65, lambda c: "personal_id" in c and c & IMPERSONATE, "Mạo danh để thu thập CCCD / khuôn mặt"),
     (0.65, lambda c: "delivery_refund" in c and c & MONEY, "Giả shipper / sàn TMĐT đòi phí, hoàn tiền (F10)"),
     (0.6, lambda c: "threat" in c and c & IMPERSONATE, "Mạo danh kèm đe dọa khóa tài khoản / xử lý pháp luật"),
@@ -60,7 +63,7 @@ SCENARIOS = [
 LABEL_MAP = {
     "impersonation": {"authority", "impersonate_bank", "relative", "family_emergency", "org_impersonation"},
     "phishing_or_credential_theft": {"otp", "credentials", "suspicious_link", "remote_app", "card_upgrade", "personal_id"},
-    "payment_scam": {"transfer", "fee_first", "investment", "job_scam", "prize", "loan", "delivery_refund", "recovery_scam"},
+    "payment_scam": {"transfer", "fee_first", "pay_to_receive", "customs_gift", "shop_deposit", "investment", "job_scam", "prize", "loan", "delivery_refund", "recovery_scam"},
     "account_takeover": {"remote_app", "relative"},
     "extortion_or_sextortion": {"extortion"},
     "money_mule_risk": {"account_rental"},
@@ -322,13 +325,20 @@ def score_transactions(txs: list[dict]) -> list[dict]:
     probs = m.tx_clf.predict_proba(X)[:, 1]
     isos = m.tx_iso.decision_function(X)
     out = []
-    for row, p, iso in zip(rows, probs, isos):
+    for tx, row, p, iso in zip(txs, rows, probs, isos):
         anomaly = bool(iso < 0)
         score = float(min(1.0, 0.85 * float(p) + (0.15 if anomaly else 0.0)))
+        # Nội dung chuyển khoản khớp kịch bản lừa đảo (vd "phi nhan thuong", "nop thue nhan giai") → điểm sàn
+        note_hits = match_text_rules(tx.get("note") or "") if tx.get("note") else []
+        nfloor, nscen = scenario_floor({h["code"] for h in note_hits})
+        if nscen:
+            score = max(score, nfloor)
         lv, code = level_of(score)
         out.append({"score": round(score, 3), "level": lv, "level_code": code, "ml_probability": round(float(p), 3),
                     "anomaly": anomaly, "anomaly_score": round(float(iso), 3),
-                    "signals": [{"message": r, "evidence": ""} for r in _tx_reasons(row, anomaly)]})
+                    "signals": [{"message": f"Nội dung chuyển khoản khớp kịch bản: {n}", "evidence": tx.get("note") or ""} for n in nscen]
+                               + [{"message": r, "evidence": ""} for r in _tx_reasons(row, anomaly)],
+                    "scenarios": nscen})
     return out
 
 

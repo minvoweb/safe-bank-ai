@@ -57,6 +57,18 @@ def _fake_url(scam: bool) -> str:
 
 
 SCAM_SMS_TEMPLATES = [
+    "Chúc mừng bạn đã trúng thưởng xe máy SH trong chương trình tri ân. Vui lòng chuyển {amount} phí thủ tục vào STK {acc} để nhận giải.",
+    "chuc mung ban trung thuong {amount}, nop thue thu nhap ca nhan 10% vao stk {acc} de nhan giai nhe",
+    "Quý khách may mắn nhận 1 iPhone tri ân, chỉ cần thanh toán phí vận chuyển {amount} trước khi giao.",
+    "Bạn trúng vòng quay may mắn {amount}. Để rút thưởng cần nộp phí kích hoạt tài khoản nhận thưởng.",
+    "Chúc mừng anh trúng giải đặc biệt chương trình bốc thăm. Liên hệ Zalo 09{d8} nộp phí nhận giải để nhận ngay.",
+    "Kiện hàng quốc tế gửi cho bạn đang bị hải quan tạm giữ, cần đóng phí thông quan {amount} để nhận hàng.",
+    "Em gửi quà từ Mỹ về cho anh có trang sức với đô la, hải quan bắt đóng phí {amount}, anh chuyển giúp em nhé.",
+    "Hồ sơ vay {amount} đã duyệt. Vui lòng chuyển phí bảo hiểm khoản vay {amount2} trước để được giải ngân.",
+    "Tài khoản nhận giải ngân bị sai, bạn chuyển {amount} để mở khóa khoản vay thì mới rút được.",
+    "Bạn cần nạp thêm {amount} để hoàn thành nhiệm vụ, sau đó mới rút được tiền gốc và hoa hồng.",
+    "Đơn hàng của bạn được hoàn {amount}. Chuyển trước phí xác nhận {amount2} vào STK {acc} để nhận lại tiền.",
+    "Shop chỉ nhận cọc trước 50% vào tài khoản cá nhân {acc} mới gửi hàng, hàng giá rẻ số lượng có hạn.",
     "[{bank}] Tài khoản của quý khách đã bị tạm khóa do phát hiện đăng nhập bất thường. Vui lòng xác thực ngay tại {url} để tránh bị phong tỏa vĩnh viễn.",
     "{bank} thông báo: Quý khách được hoàn tiền {amount}. Truy cập {url} và nhập mã OTP để nhận tiền trong 24h.",
     "Chúc mừng quý khách đã trúng thưởng {amount} từ chương trình tri ân của {bank}. Nhận thưởng tại {url}",
@@ -80,6 +92,12 @@ SCAM_SMS_TEMPLATES = [
 ]
 
 LEGIT_SMS_TEMPLATES = [
+    "Chúc mừng bạn nhận voucher 50k, voucher đã được thêm vào ví ứng dụng, không cần thanh toán thêm gì.",
+    "Mẹ chuyển tiền học phí cho con rồi nhé, con kiểm tra tài khoản xem.",
+    "{bank}: Khoản vay của quý khách đã được giải ngân {amount} vào TK {acc4}. Kỳ trả đầu tiên ngày {date}.",
+    "Kết quả quay số trúng thưởng tháng {month} được công bố tại quầy và website chính thức; người trúng giải không phải nộp bất kỳ khoản phí nào.",
+    "Đơn hoàn tiền {amount} của bạn đã được xử lý, tiền sẽ về tài khoản trong 3-5 ngày làm việc. Bạn không cần thao tác thêm.",
+    "Chị ơi em chuyển khoản tiền cọc thuê nhà tháng này rồi nha, chị kiểm tra giúp em.",
     "{bank}: TK {acc4} +{amount} lúc {time} ngày {date}. SD: {amount2}. ND: {name} chuyen tien",
     "{bank}: TK {acc4} -{amount} lúc {time}. SD: {amount2}. ND: Thanh toan hoa don dien",
     "Mã OTP của bạn là {otp}. Tuyệt đối KHÔNG cung cấp mã này cho bất kỳ ai, kể cả nhân viên ngân hàng.",
@@ -103,6 +121,11 @@ LEGIT_SMS_TEMPLATES = [
 ]
 
 SCAM_CALL_TEMPLATES = [
+    "alo chị ơi em bên chương trình tri ân khách hàng, chị may mắn trúng một chiếc xe máy, giờ chị chỉ cần đóng trước tiền thuế 10% là bên em giao xe tận nhà ạ.",
+    "Dạ chúc mừng anh đã trúng giải nhất, phần thưởng {amount}, nhưng anh phải nộp phí nhận giải {amount2} vào tài khoản công ty trước thì bên em mới chuyển thưởng.",
+    "Em là nhân viên bên công ty tài chính, hồ sơ vay của chị đã duyệt rồi nhưng chị phải chuyển trước phí bảo hiểm khoản vay {amount} thì mới giải ngân được.",
+    "Anh ơi gói quà em gửi từ Anh về bị hải quan giữ rồi, trong đó có vàng với tiền mặt, anh đóng giúp phí thông quan {amount} để nhận nhé.",
+    "Chị làm nhiệm vụ đến bước cuối rồi, giờ chị nạp thêm {amount} nữa thì hệ thống mới cho rút toàn bộ tiền gốc và hoa hồng.",
     "Alo, em là nhân viên ngân hàng {bank}. Hiện tài khoản của anh chị đang có giao dịch bất thường, em cần anh chị đọc mã OTP vừa gửi về điện thoại để hủy giao dịch ạ.",
     "Chào chị, tôi gọi từ phòng chăm sóc khách hàng {bank}. Thẻ tín dụng của chị được nâng hạn mức lên {amount}, chị chỉ cần đọc cho tôi số thẻ và mã CVV phía sau để kích hoạt.",
     "Đây là Công an quận {n}. Anh có liên quan đến một vụ án rửa tiền, yêu cầu anh chuyển toàn bộ số tiền trong tài khoản vào tài khoản tạm giữ của cơ quan điều tra để xác minh. Không được nói với ai.",
@@ -141,6 +164,8 @@ SCAM_CALL_TEMPLATES = [
 ]
 
 LEGIT_CALL_TEMPLATES = [
+    "Alo chị ơi em bên shop, đơn hàng chị đặt hôm qua em gửi rồi, chị nhận hàng kiểm tra rồi mới thanh toán cho shipper nha.",
+    "Dạ ngân hàng thông báo khoản vay của anh đã giải ngân vào tài khoản, anh kiểm tra trên ứng dụng chính thức, ngân hàng không thu thêm phí gì qua điện thoại.",
     "Chào anh, em gọi từ {bank} để giới thiệu sản phẩm tiết kiệm mới. Nếu anh quan tâm, anh có thể đến chi nhánh gần nhất hoặc xem trên ứng dụng chính thức. Ngân hàng không bao giờ yêu cầu anh cung cấp mã OTP.",
     "Alo chị ơi, em là shipper giao hàng, em đang ở dưới sảnh chung cư, chị xuống nhận hàng giúp em nhé.",
     "Chào chị, đây là tổng đài {bank} gọi xác nhận chị vừa yêu cầu mở thẻ tại chi nhánh. Thẻ đã sẵn sàng, chị mang căn cước đến quầy để nhận trực tiếp ạ.",

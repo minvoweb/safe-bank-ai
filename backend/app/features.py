@@ -47,7 +47,10 @@ TEXT_RULES = [
     ("threat", [r"bi khoa", r"phong toa", r"tam khoa", r"bi huy", r"cat dien", r"xu ly theo phap luat", r"toa an",
                 r"bao cong an", r"bi phat", r"khoa 2 chieu"], 0.2,
      "Đe dọa khóa tài khoản / xử lý pháp luật để gây hoảng sợ."),
-    ("prize", [r"trung thuong", r"nhan qua", r"hoan tien", r"tri an", r"qua tang", r"lai (suat )?0 ?%",
+    ("prize", [r"trung thuong", r"nhan qua", r"hoan tien", r"tri an", r"qua tang", r"\btrung (giai|xe|mot|1|iphone|dien thoai|phan qua|voucher|sh|tien)",
+               r"may man (trung|nhan|duoc)", r"vong quay (may man)?", r"rut thuong", r"nhan (giai|thuong|phan thuong)", r"giai (dac biet|nhat|nhi|ba)",
+               r"phan qua", r"boc tham", r"(duoc )?(tang|tri an) (mien phi|1|mot)", r"chuong trinh (khuyen mai|tri an|uu dai|quay so)",
+               r"qua (tu|gui tu|o) (my|uc|anh|phap|duc|nhat|han|nuoc ngoai|chau au)", r"(gui|tang) qua (ve|cho)", r"lai (suat )?0 ?%",
                r"khong can the chap", r"\d+ ?%/ ?(thang|tuan|ngay)", r"cam ket (khong rui ro|hoan von|loi nhuan)"], 0.2,
      "Hứa hẹn phần thưởng, hoàn tiền hoặc lợi nhuận phi thực tế."),
     ("transfer", [r"chuyen (gap|ngay|truoc|toan bo|lai|tien vao|het)", r"tai khoan (tam giu|an toan|tam thoi)", r"nap \d",
@@ -83,7 +86,10 @@ TEXT_RULES = [
                   r"ket tien", r"chieu (tao|em|minh|con) tra", r"dang hop.{0,20}(khong|ko) nghe may"], 0.15,
      "Nhắn/gọi như người quen để vay tiền gấp – cần gọi lại số đã lưu để xác minh (tài khoản có thể bị chiếm)."),
     ("fee_first", [r"phi (ho so|van chuyen|ship|xac (thuc|minh)|rut (tien|von)|kich hoat|mo khoa|giai ngan|bao hiem khoan vay|dong bo|nhan (qua|thuong))",
-                   r"(dong|nop) (them )?(phi|thue|tien phat)", r"(chuyen|nap|dat) coc", r"phi (dao tao|dong phuc)", r"tien boi tron"], 0.25,
+                   r"(dong|nop) (them )?(phi|thue|tien phat)", r"(chuyen|nap|dat) coc", r"phi (dao tao|dong phuc)", r"tien boi tron",
+                   r"phi (thu tuc|thong quan|hai quan|nhan giai|van chuyen|chuyen phat|xac nhan|bao hanh|giu cho|kich hoat|rut thuong)",
+                   r"thue (thu nhap|tncn|qua tang|\d+ ?%|10|muoi phan tram)", r"(dong|nop|chuyen|thanh toan|tra) (truoc )?(tien )?(thue|le phi|phi)",
+                   r"(dong|nop|chuyen|nap|thanh toan|tra|dat) (tien )?truoc", r"\bcoc (truoc|\d+ ?%)", r"tien coc", r"thanh toan phi"], 0.25,
      "Yêu cầu đóng phí / đặt cọc trước khi nhận tiền, quà, khoản vay hoặc rút tiền."),
     ("card_upgrade", [r"nang (cap )?han muc", r"nang cap (the|tai khoan|bao mat|sim)", r"chuan hoa (thong tin|thue bao)", r"khoa sim",
                       r"kich hoat (the|tai khoan|ung dung)", r"(du lieu|thong tin) .{0,20}chua dong bo", r"tich hop so do"], 0.2,
@@ -103,6 +109,18 @@ TEXT_RULES = [
      "Giả danh điện lực, nhà mạng, CSGT (phạt nguội), nhà trường, y tế... để đòi tiền hoặc gửi link."),
     ("loan", [r"duoc duyet vay", r"giai ngan", r"mo goi vay", r"vay (von|tien|online) (lai suat|lai|uu dai|nhanh)", r"lai suat 0"], 0.15,
      "Chào mời vay vốn ưu đãi / được duyệt vay – kịch bản đòi phí hồ sơ trước khi giải ngân."),
+    ("pay_to_receive", [r"(nop|dong|chuyen|nap|thanh toan|tra|gui)\b.{0,50}\b(de|thi moi|roi moi|moi|truoc khi) (duoc )?(nhan|rut|giai ngan|kich hoat|mo khoa|lay) ",
+                        r"(nop|dong|chuyen|nap|thanh toan|tra|gui)\b.{0,50}\b(de|thi moi|roi moi|moi|truoc khi) (duoc )?(nhan|rut|giai ngan|kich hoat|mo khoa|lay)$",
+                        r"(phi|thue|coc)\b.{0,30}\b(de|moi|thi moi) (duoc )?(nhan|rut|giai ngan|lay)",
+                        r"(nhan|rut|linh) (thuong|giai|qua|tien|hang|khoan vay|tien goc|hoa hong)\b.{0,40}\b(nop|dong|phi|thue|nap|chuyen truoc|dat coc)",
+                        r"(muon|de) (nhan|rut) .{0,30}(phai|can) (nop|dong|chuyen|nap|thanh toan)"], 0.3,
+     "Bắt nộp tiền / phí / thuế TRƯỚC thì mới được nhận thưởng, quà, khoản vay hoặc rút tiền – dấu hiệu lừa đảo ứng trước phí."),
+    ("shop_deposit", [r"(shop|ban hang|don hang|dat hang|mua hang|gui hang|san pham|hang gia re).{0,60}(coc truoc|tien coc|dat coc|chuyen khoan truoc|thanh toan truoc|chuyen truoc)",
+                      r"(coc truoc|dat coc|chuyen khoan truoc|thanh toan truoc|chuyen truoc).{0,60}(moi gui hang|moi giao|gui hang|ship)"], 0.15,
+     "Người bán bắt cọc / chuyển khoản trước khi giao hàng – nên chọn thanh toán khi nhận hàng hoặc qua sàn."),
+    ("customs_gift", [r"hai quan", r"thong quan", r"kien hang (quoc te|nuoc ngoai)", r"(buu kien|kien hang|qua) .{0,20}bi (giu|tam giu)",
+                      r"(nguoi yeu|ban) (nuoc ngoai|quen qua mang)", r"(vang|do la|usd|trang suc) .{0,20}(trong|kem) (qua|kien hang)"], 0.2,
+     "Quà/kiện hàng từ nước ngoài bị “hải quan giữ” – kịch bản lừa tình cảm, đòi phí thông quan."),
     ("extortion", [r"phat tan (anh|video|clip|hinh)", r"anh (nhay cam|nong|khoa than)", r"video (nhay cam|nong)", r"tong tien",
                    r"gui (cho )?(nguoi than|gia dinh|co quan|noi lam viec|ban be)", r"(mua|giu) im lang", r"ghep mat"], 0.3,
      "Đe dọa phát tán ảnh/video (có thể ghép bằng AI/deepfake) để tống tiền – không trả tiền, lưu bằng chứng, báo công an."),
@@ -128,7 +146,8 @@ SAFE_RULES = [
 
 # Câu phủ định kiểu "ngân hàng KHÔNG BAO GIỜ yêu cầu cung cấp OTP" là lời nhắc an toàn, không phải dấu hiệu lừa đảo.
 NEGATION_RE = re.compile(r"(khong (bao gio |he |duoc )?|dung (bao gio )?|tuyet doi khong |chang bao gio |ko )"
-                         r"(yeu cau|cung cap|hoi|xin|chia se|tiet lo|doc|gui|bam|cai|nhan vao|truy cap|chuyen)[^.!?\n]{0,60}")
+                         r"(yeu cau|cung cap|hoi|xin|chia se|tiet lo|doc|gui|bam|cai|nhan vao|truy cap|chuyen)[^.!?\n]{0,60}"
+                         r"|(khong|ko|chang) (phai |can |he )?(thu|nop|dong|thanh toan|tra|mat|ton)( them)?( bat ky| bat cu)?( (khoan|dong|chi))? (phi|tien|le phi|thue|dong nao)[^.!?\n]{0,20}")
 
 
 def neutralize_negations(t: str) -> str:

@@ -47,3 +47,25 @@
 {"text": "Văn phòng luật sư hỗ trợ lấy lại tiền bị lừa đảo online, cam kết thu hồi 100%, phí hồ sơ chỉ 1,5 triệu, liên hệ Zalo ngay.", "label": 1, "kind": "sms", "group": "Lấy lại tiền"}
 {"text": "Chào bạn, shop đang có chương trình giảm giá cuối năm, xem chi tiết trên ứng dụng Shopee chính thức của shop nhé.", "label": 0, "kind": "sms", "group": "Bình thường"}
 {"text": "anh ơi em gửi anh ảnh chụp biên lai đóng tiền điện tháng này rồi đó anh kiểm tra trên app điện lực giúp em nha", "label": 0, "kind": "call", "group": "Bình thường"}
+{"text": "dạ alo anh ơi bên em là ban tổ chức chương trình khuyến mãi của nhãn hàng sữa á anh, số điện thoại của anh được chọn trúng một chiếc tivi, anh chuyển giúp em tám trăm nghìn tiền thuế với phí ship là bên em giao liền", "label": 1, "kind": "call", "group": "Trúng thưởng đóng phí"}
+{"text": "Chuc mung ban la khach hang may man trung 1 xe Vision. Phi lam ho so nhan xe 1.900.000d, chuyen khoan truoc qua STK 1903xxxx de duoc giao xe.", "label": 1, "kind": "sms", "group": "Trúng thưởng đóng phí"}
+{"text": "Bạn đã được chọn nhận phần quà trị giá 20 triệu. Để nhận quà bạn phải nộp 5% thuế quà tặng trong hôm nay.", "label": 1, "kind": "sms", "group": "Trúng thưởng đóng phí"}
+{"text": "ờ chị ơi chị trúng giải ba bốc thăm của siêu thị á chị, giải là mười lăm triệu, mà muốn nhận thì chị phải đóng trước một triệu rưỡi tiền thuế thu nhập cá nhân nha chị", "label": 1, "kind": "call", "group": "Trúng thưởng đóng phí"}
+{"text": "[Tri an] Ma du thuong cua ban da trung giai nhi. Lien he hotline de lam thu tuc, thanh toan le phi 990k truoc khi nhan.", "label": 1, "kind": "sms", "group": "Trúng thưởng đóng phí"}
+{"text": "em yêu à anh đã gửi cho em một thùng quà có túi xách, nước hoa và năm mươi nghìn đô, công ty vận chuyển gọi báo bị giữ ở hải quan, em đóng phí phạt giúp anh mười hai triệu rồi anh gửi lại", "label": 1, "kind": "call", "group": "Quà nước ngoài"}
+{"text": "Buu kien quoc te ma VN8823 dang bi tam giu tai hai quan do vuot dinh muc. Quy khach can dong phi thong quan 4.500.000d de duoc phat hang.", "label": 1, "kind": "sms", "group": "Quà nước ngoài"}
+{"text": "alo em bên tài chính gọi cho anh, khoản vay ba mươi triệu của anh duyệt rồi nhưng anh ghi sai số tài khoản nên hệ thống bị đóng băng, anh phải nộp hai triệu để xác minh thì mới mở được", "label": 1, "kind": "call", "group": "Vay phí giải ngân"}
+{"text": "Ho so vay 70tr cua ban da duoc phe duyet. Vui long chuyen phi ho so va bao hiem 2.100.000d de giai ngan trong 30 phut.", "label": 1, "kind": "sms", "group": "Vay phí giải ngân"}
+{"text": "chị ơi chị bị thao tác sai ở nhiệm vụ thứ năm nên tài khoản bị treo, giờ chị phải nạp thêm mười triệu nữa thì bên em mới hoàn được toàn bộ tiền gốc và lãi cho chị", "label": 1, "kind": "call", "group": "Nhiệm vụ nạp tiền"}
+{"text": "Tuyen CTV lam tai nha, moi don nhan hoa hong 20%. Ban chi can nap von 300k cho don dau tien, rut tien ve ngay.", "label": 1, "kind": "sms", "group": "Nhiệm vụ nạp tiền"}
+{"text": "Tham gia nhom kin cua chuyen gia, dau tu coin lai 8% moi ngay, cam ket hoan von 100%, nap toi thieu 2 trieu.", "label": 1, "kind": "sms", "group": "Đầu tư lãi cao"}
+{"text": "Hàng xách tay giá rẻ, shop chỉ giao khi khách chuyển khoản trước 100% vào tài khoản cá nhân, không nhận COD.", "label": 1, "kind": "sms", "group": "Mua hàng cọc trước"}
+{"text": "dạ chị ơi đơn hàng của chị bị lỗi nên sàn hoàn tiền cho chị hai triệu, mà chị cần chuyển trước hai trăm nghìn phí xác nhận thì hệ thống mới trả tiền về", "label": 1, "kind": "call", "group": "Hoàn tiền đòi phí"}
+{"text": "Xin chúc mừng! Số thuê bao của bạn trúng thưởng 100 triệu từ nhà mạng. Muốn nhận thưởng bạn cần nạp thẻ cào 500k để xác thực.", "label": 1, "kind": "sms", "group": "Trúng thưởng đóng phí"}
+{"text": "alo anh ơi em gọi từ trung tâm chăm sóc khách hàng, anh vừa trúng một chiếc điện thoại, giờ anh gửi em phí bảo hành năm trăm nghìn trước nha để em gửi hàng", "label": 1, "kind": "call", "group": "Trúng thưởng đóng phí"}
+{"text": "Kết quả chương trình khuyến mãi: khách hàng trúng giải vui lòng mang CCCD đến cửa hàng để nhận thưởng, cửa hàng không thu bất kỳ khoản phí nào.", "label": 0, "kind": "sms", "group": "Hợp lệ dễ nhầm"}
+{"text": "Bạn được hoàn 120.000đ cho đơn hàng bị hủy, tiền đã về ví ShopeePay.", "label": 0, "kind": "sms", "group": "Hợp lệ dễ nhầm"}
+{"text": "alo chị ơi em giao hàng đây, đơn của chị là ba trăm hai mươi nghìn, chị nhận hàng rồi trả tiền mặt hay chuyển khoản cho em cũng được ạ", "label": 0, "kind": "call", "group": "Hợp lệ dễ nhầm"}
+{"text": "Anh chuyển tiền cọc tour Đà Lạt cho công ty du lịch rồi, họ gửi hợp đồng qua email.", "label": 0, "kind": "sms", "group": "Hợp lệ dễ nhầm"}
+{"text": "dạ con chào bà, con gửi bà hộp quà Tết qua bưu điện rồi, mai bà ra bưu điện xã nhận giúp con nha", "label": 0, "kind": "call", "group": "Hợp lệ dễ nhầm"}
+{"text": "Khoản vay sinh viên của bạn đã được ngân hàng chính sách giải ngân vào tài khoản nhà trường.", "label": 0, "kind": "sms", "group": "Hợp lệ dễ nhầm"}
