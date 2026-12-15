@@ -13,14 +13,14 @@ from .features import (SAFE_RULES, TEXT_RULES, explain_url, extract_urls, match_
                        url_features)
 from .train import MODEL_DIR, TX_FEATURES, main as train_main, tx_frame
 
-LEVELS = [(0.35, "Thấp", "low"), (0.65, "Trung bình", "medium"), (1.01, "Cao", "high")]
+LEVELS = [(0.35, "Rủi ro thấp", "low"), (0.65, "Cần xác minh", "medium"), (1.01, "Rủi ro cao", "high")]
 
 
 def level_of(score: float):
     for th, vi, code in LEVELS:
         if score < th:
             return vi, code
-    return "Cao", "high"
+    return "Rủi ro cao", "high"
 
 
 def _load(name):
@@ -138,6 +138,13 @@ def analyze_message(text: str, url: str | None = None):
         reasons, safe = explain_url(u)
         if safe and not reasons:
             p = min(p, 0.1)
+        from .lookup import domain_signals  # tránh import vòng
+        host = (u.split("//")[-1].split("/")[0].split("@")[-1].split(":")[0]).lower()
+        ds, dsig, dsafe = domain_signals(host)
+        if ds > p:
+            p = ds
+        reasons = reasons + [x["message"] for x in dsig]
+        safe = safe + [x for x in dsafe if "Chưa có" not in x]
         url_max = max(url_max, p)
         lv, code = level_of(p)
         url_results.append({"url": u, "score": round(p, 3), "level": lv, "level_code": code, "reasons": reasons, "safe": safe})
@@ -191,22 +198,18 @@ def analyze_call(transcript: str, caller: str | None = None):
 URGENT_RE = re.compile(r"gap|khan|cap cuu|tam giu|an toan|phi|thue|ho tro|vay|dau tu|nap|nhiem vu|xac minh")
 
 
-def analyze_transaction(tx: dict):
-    m = models()
+def _tx_row(tx: dict) -> dict:
     note = tx.get("note") or ""
     urgent = int(bool(tx.get("urgent_note")) or bool(URGENT_RE.search(normalize_text(note))))
-    row = dict(
+    return dict(
         amount=float(tx["amount"]), avg_amount=float(tx.get("avg_amount") or tx["amount"]), hour=int(tx["hour"]),
         new_recipient=int(bool(tx.get("new_recipient"))), recipient_age_days=int(tx.get("recipient_age_days", 365)),
         tx_last_24h=int(tx.get("tx_last_24h", 0)), new_device=int(bool(tx.get("new_device"))),
         location_change=int(bool(tx.get("location_change"))), urgent_note=urgent, on_call=int(bool(tx.get("on_call"))),
     )
-    X = tx_frame(pd.DataFrame([row]))
-    p = float(m.tx_clf.predict_proba(X)[0, 1])
-    iso_score = float(m.tx_iso.decision_function(X)[0])  # âm = bất thường
-    anomaly = iso_score < 0
-    score = min(1.0, 0.85 * p + (0.15 if anomaly else 0.0))
 
+
+def _tx_reasons(row: dict, anomaly: bool) -> list[str]:
     ratio = row["amount"] / max(row["avg_amount"], 1)
     reasons = []
     if ratio >= 3:
@@ -223,21 +226,43 @@ def analyze_transaction(tx: dict):
         reasons.append("Thực hiện trên thiết bị mới đăng nhập.")
     if row["location_change"]:
         reasons.append("Vị trí đăng nhập khác thường so với thói quen.")
-    if urgent:
+    if row["urgent_note"]:
         reasons.append("Nội dung chuyển khoản mang tính khẩn cấp/phí/đầu tư/tạm giữ – thường gặp trong lừa đảo.")
     if row["on_call"]:
         reasons.append("Bạn đang trong cuộc gọi khi chuyển tiền – có thể đang bị người khác hướng dẫn, thao túng.")
     if anomaly:
         reasons.append("Mô hình Isolation Forest đánh giá giao dịch lệch khỏi hành vi bình thường.")
+    return reasons
 
+
+def score_transactions(txs: list[dict]) -> list[dict]:
+    """Chấm điểm nhiều giao dịch cùng lúc (nhanh hơn gọi từng cái)."""
+    if not txs:
+        return []
+    m = models()
+    rows = [_tx_row(t) for t in txs]
+    X = tx_frame(pd.DataFrame(rows))
+    probs = m.tx_clf.predict_proba(X)[:, 1]
+    isos = m.tx_iso.decision_function(X)
+    out = []
+    for row, p, iso in zip(rows, probs, isos):
+        anomaly = bool(iso < 0)
+        score = float(min(1.0, 0.85 * float(p) + (0.15 if anomaly else 0.0)))
+        lv, code = level_of(score)
+        out.append({"score": round(score, 3), "level": lv, "level_code": code, "ml_probability": round(float(p), 3),
+                    "anomaly": anomaly, "anomaly_score": round(float(iso), 3),
+                    "signals": [{"message": r, "evidence": ""} for r in _tx_reasons(row, anomaly)]})
+    return out
+
+
+def analyze_transaction(tx: dict):
+    m = models()
+    r = score_transactions([tx])[0]
     imp = m.tx_clf.feature_importances_
-    lv, code = level_of(score)
     return {
-        "module": "fraud_detection", "score": round(score, 3), "level": lv, "level_code": code,
-        "ml_probability": round(p, 3), "anomaly": anomaly, "anomaly_score": round(iso_score, 3),
-        "signals": [{"message": r, "evidence": ""} for r in reasons],
+        "module": "fraud_detection", **r,
         "feature_importance": {k: round(float(v), 3) for k, v in sorted(zip(TX_FEATURES, imp), key=lambda x: -x[1])[:6]},
-        "advice": TX_ADVICE[code],
+        "advice": TX_ADVICE[r["level_code"]],
     }
 
 

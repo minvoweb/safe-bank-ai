@@ -11,13 +11,17 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import db, speech
+from . import chat as chatbot
+from . import db, image_check, lookup, reports, speech, statement
 from .analyzers import analyze_call, analyze_message, analyze_transaction, models
 from .train import MODEL_DIR
 
 @asynccontextmanager
 async def lifespan(_app):
     models()  # nạp (hoặc huấn luyện lần đầu) mô hình khi khởi động
+    if not speech.GROQ_API_KEY:
+        speech.preload_in_background()  # nạp sẵn mô hình giọng nói để lần đầu không phải chờ
+    image_check.preload_in_background()  # nạp sẵn mô hình phát hiện ảnh AI (nếu đã cài)
     yield
 
 
@@ -59,7 +63,9 @@ def root():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "storage": "supabase" if db.enabled() else "memory",
-            "speech": speech.available(), "whisper_model": speech.MODEL_NAME}
+            "speech": speech.available(), "speech_engine": speech.engine_name(),
+            "image_model": image_check.AI_MODEL_NAME if image_check.model_installed() else None,
+            "statement_image_reader": "groq" if statement.GROQ_API_KEY else "local-ocr"}
 
 
 @app.post("/api/scam-check")
@@ -112,6 +118,170 @@ def trust_check_audio(file: UploadFile = File(...), caller: str | None = Form(No
     db.log_scan("trust_check", r["level_code"], r["score"], "[ghi âm] " + stt["text"])
     return {**r, "transcript": stt["text"], "segments": stt["segments"], "audio_duration": stt["duration"],
             "transcribe_seconds": stt["seconds"], "whisper_model": stt["model"]}
+
+
+def _read_upload(file: UploadFile, max_mb: int) -> bytes:
+    data = file.file.read(max_mb * 1024 * 1024 + 1)
+    if len(data) > max_mb * 1024 * 1024:
+        raise HTTPException(413, f"File quá lớn (tối đa {max_mb}MB).")
+    if not data:
+        raise HTTPException(400, "File rỗng.")
+    return data
+
+
+@app.post("/api/image-check")
+def image_check_api(file: UploadFile = File(...)):
+    """Kiểm tra ảnh có dấu hiệu do AI tạo ra / chỉnh sửa (Deepfake)."""
+    data = _read_upload(file, 15)
+    try:
+        r = image_check.analyze_image(data)
+    except Exception as e:
+        if "cannot identify image" in str(e).lower():
+            raise HTTPException(400, "Không đọc được ảnh. Hãy dùng ảnh JPG, PNG hoặc WEBP (ảnh HEIC của iPhone cần đổi sang JPG).")
+        raise
+    db.log_scan("image_check", r["level_code"], r["score"], f"[ảnh] {file.filename}")
+    return r
+
+
+@app.post("/api/statement-check")
+def statement_check(
+    file: UploadFile = File(...),
+    avg_amount: float | None = Form(None),
+    recipient_age_days: int | None = Form(None),
+    new_recipient: bool = Form(False),
+    new_device: bool = Form(False),
+    on_call: bool = Form(False),
+    location_change: bool = Form(False),
+):
+    """Tải sao kê (CSV/Excel/PDF) hoặc ảnh chụp giao dịch → chấm rủi ro từng giao dịch chuyển đi."""
+    data = _read_upload(file, 20)
+    extra = {"avg_amount": avg_amount if avg_amount and avg_amount > 0 else None, "recipient_age_days": recipient_age_days,
+             "new_recipient": new_recipient, "new_device": new_device, "on_call": on_call, "location_change": location_change}
+    try:
+        r = statement.analyze_statement(data, file.filename or "", file.content_type or "", extra)
+    except statement.StatementError as e:
+        raise HTTPException(400, str(e))
+    db.log_scan("fraud_detection", r["worst"]["level_code"], r["worst"]["score"], f"[sao kê {r['source']}] {r['summary']['total']} giao dịch")
+    return r
+
+
+@app.post("/api/bill-check")
+def bill_check_api(file: UploadFile = File(...)):
+    """Kiểm tra ảnh bill chuyển khoản có dấu hiệu giả / chỉnh sửa / do AI tạo."""
+    from .bill_check import check_bill
+    data = _read_upload(file, 15)
+    tx, info, source = None, {}, "Chỉ phân tích pháp y ảnh"
+    try:
+        txs, source, info = statement.read_image(data, file.content_type or "image/png")
+        tx = max(txs, key=lambda t: t["amount"]) if txs else None
+    except statement.StatementError as e:
+        info = {"read_error": str(e), "is_receipt": False}
+    try:
+        r = check_bill(data, tx, info)
+    except Exception as e:
+        if "cannot identify image" in str(e).lower():
+            raise HTTPException(400, "Không đọc được ảnh. Hãy dùng ảnh JPG, PNG hoặc WEBP.")
+        raise
+    r.update({"module": "bill_check", "source": source, "read_error": info.get("read_error"),
+              "extracted": {"Số tiền": f"{tx['amount']:,.0f} đ".replace(",", ".") if tx else None,
+                            "Thời gian": tx["time"].strftime("%d/%m/%Y %H:%M") if tx else None,
+                            "Người nhận": tx["counterparty"] if tx else None, "Nội dung": tx["description"] if tx else None,
+                            "Số tiền bằng chữ": info.get("amount_in_words"), "Mã giao dịch": info.get("transaction_id"),
+                            "Trạng thái": info.get("status")},
+              "advice": r["how_to_verify"]})
+    db.log_scan("bill_check", r["level_code"], r["score"], f"[bill] {file.filename}")
+    return r
+
+
+class PhoneIn(BaseModel):
+    phone: str = Field(..., min_length=3, max_length=30)
+
+
+class AccountIn(BaseModel):
+    account: str = Field(..., min_length=3, max_length=30)
+    bank: str = Field("", max_length=60)
+    expected_name: str = Field("", max_length=120)
+    shown_name: str = Field("", max_length=120)
+
+
+class SocialIn(BaseModel):
+    link: str = Field(..., min_length=3, max_length=300)
+
+
+class EmailIn(BaseModel):
+    sender: str = Field(..., min_length=3, max_length=200)
+    subject: str = Field("", max_length=300)
+    body: str = Field("", max_length=8000)
+
+
+class ReportIn(BaseModel):
+    type: str = Field(..., max_length=20)
+    value: str = Field(..., min_length=3, max_length=300)
+    category: str = Field("Khác", max_length=80)
+    description: str = Field("", max_length=500)
+
+
+class ChatIn(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+    history: list[dict] = Field(default_factory=list, max_length=30)
+
+
+@app.post("/api/check/phone")
+def check_phone(body: PhoneIn):
+    r = lookup.check_phone(body.phone)
+    db.log_scan("phone_check", r["level_code"], r["score"], body.phone[:4] + "***")
+    return r
+
+
+@app.post("/api/check/account")
+def check_account(body: AccountIn):
+    r = lookup.check_account(body.account, body.bank, body.expected_name, body.shown_name)
+    db.log_scan("account_check", r["level_code"], r["score"], body.account[:3] + "***")
+    return r
+
+
+@app.post("/api/check/qr")
+def check_qr(file: UploadFile | None = File(None), text: str = Form(""), expected_name: str = Form("")):
+    if not file and not text.strip():
+        raise HTTPException(400, "Hãy tải ảnh mã QR hoặc dán nội dung mã.")
+    try:
+        r = lookup.check_qr(_read_upload(file, 10) if file else None, text, expected_name)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    db.log_scan("qr_check", r["level_code"], r["score"], "[QR]")
+    return r
+
+
+@app.post("/api/check/social")
+def check_social(body: SocialIn):
+    r = lookup.check_social(body.link)
+    db.log_scan("social_check", r["level_code"], r["score"], body.link[:40])
+    return r
+
+
+@app.post("/api/check/email")
+def check_email(body: EmailIn):
+    r = lookup.check_email(body.sender, body.subject, body.body)
+    db.log_scan("email_check", r["level_code"], r["score"], body.sender[:40])
+    return r
+
+
+@app.post("/api/reports")
+def add_report(body: ReportIn):
+    try:
+        return reports.add_report(body.type, body.value, body.category, body.description)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/reports/stats")
+def report_stats():
+    return reports.stats()
+
+
+@app.post("/api/chat")
+def chat_api(body: ChatIn):
+    return chatbot.chat(body.message, body.history)
 
 
 @app.post("/api/fraud-check")

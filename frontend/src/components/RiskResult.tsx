@@ -2,16 +2,49 @@
 import type { RiskResult } from "@/lib/api";
 
 const STYLE = {
-  low: { bar: "bg-emerald-500", badge: "bg-emerald-100 text-emerald-800 border-emerald-300", title: "An toàn tương đối", icon: "✓" },
-  medium: { bar: "bg-amber-500", badge: "bg-amber-100 text-amber-800 border-amber-300", title: "Cần thận trọng", icon: "!" },
-  high: { bar: "bg-red-600", badge: "bg-red-100 text-red-800 border-red-300", title: "Nguy cơ lừa đảo cao", icon: "⚠" },
+  low: { bar: "bg-emerald-500", badge: "bg-emerald-100 text-emerald-800 border-emerald-300", title: "Chưa thấy dấu hiệu rủi ro rõ ràng", icon: "✓" },
+  medium: { bar: "bg-amber-500", badge: "bg-amber-100 text-amber-800 border-amber-300", title: "Cần xác minh thêm trước khi tin", icon: "!" },
+  high: { bar: "bg-red-600", badge: "bg-red-100 text-red-800 border-red-300", title: "Rủi ro cao – nhiều dấu hiệu lừa đảo", icon: "⚠" },
 } as const;
 
 export function RiskBadge({ code, label }: { code: "low" | "medium" | "high"; label: string }) {
-  return <span className={`rounded-full border px-3 py-1 text-sm font-bold ${STYLE[code].badge}`}>Rủi ro: {label}</span>;
+  return <span className={`rounded-full border px-3 py-1 text-sm font-bold ${STYLE[code].badge}`}>{label}</span>;
 }
 
-export default function RiskResultView({ result, extra }: { result: RiskResult; extra?: React.ReactNode }) {
+export function InfoTable({ data, title }: { data: Record<string, unknown>; title: string }) {
+  const rows = Object.entries(data).filter(([k, v]) => !k.startsWith("_") && v !== null && v !== undefined && v !== "");
+  if (!rows.length) return null;
+  return (
+    <div>
+      <h3 className="mb-2 text-sm font-bold text-slate-900">{title}</h3>
+      <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-3 px-3 py-2">
+            <dt className="text-slate-500">{k}</dt>
+            <dd className="break-all text-right font-medium text-slate-800">{String(v)}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+export function DbLayer({ db }: { db: NonNullable<RiskResult["db"]> }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className={`rounded-xl border p-3 text-sm ${db.verified ? "border-red-200 bg-red-50" : "border-slate-200 bg-slate-50"}`}>
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Lớp 1 · Cơ sở dữ liệu</p>
+        <p className="mt-1 font-semibold text-slate-800">{db.verified ? "Có trong danh sách cảnh báo (dữ liệu mẫu)" : "Chưa có trong danh sách cảnh báo"}</p>
+      </div>
+      <div className={`rounded-xl border p-3 text-sm ${db.community ? "border-amber-200 bg-amber-50" : "border-slate-200 bg-slate-50"}`}>
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Lớp 3 · Cộng đồng báo cáo</p>
+        <p className="mt-1 font-semibold text-slate-800">{db.community ? `${db.community} lượt phản ánh (chưa xác minh)` : "Chưa có phản ánh nào"}</p>
+      </div>
+    </div>
+  );
+}
+
+export default function RiskResultView({ result, extra, titles }: { result: RiskResult; extra?: React.ReactNode; titles?: Record<"low" | "medium" | "high", string> }) {
   const s = STYLE[result.level_code];
   const pct = Math.round(result.score * 100);
   return (
@@ -21,7 +54,7 @@ export default function RiskResultView({ result, extra }: { result: RiskResult; 
           <div className={`grid h-14 w-14 place-items-center rounded-2xl text-2xl font-bold text-white ${s.bar}`}>{s.icon}</div>
           <div>
             <p className="text-sm text-slate-500">Kết quả đánh giá</p>
-            <p className="text-xl font-bold text-slate-900">{s.title}</p>
+            <p className="text-xl font-bold text-slate-900">{titles?.[result.level_code] ?? s.title}</p>
           </div>
         </div>
         <RiskBadge code={result.level_code} label={result.level} />
@@ -37,9 +70,9 @@ export default function RiskResultView({ result, extra }: { result: RiskResult; 
             <div className={`h-full rounded-full ${s.bar} transition-all duration-700`} style={{ width: `${Math.max(pct, 3)}%` }} />
           </div>
           <div className="mt-1 flex justify-between text-xs text-slate-400">
-            <span>Thấp</span>
-            <span>Trung bình</span>
-            <span>Cao</span>
+            <span>Rủi ro thấp</span>
+            <span>Cần xác minh</span>
+            <span>Rủi ro cao</span>
           </div>
           {result.ml_probability !== undefined && (
             <p className="mt-3 text-xs text-slate-500">
@@ -57,6 +90,9 @@ export default function RiskResultView({ result, extra }: { result: RiskResult; 
             </p>
           )}
         </div>
+
+        {result.db && <DbLayer db={result.db} />}
+        {result.info && Object.keys(result.info).some((k) => !k.startsWith("_")) && <InfoTable data={result.info} title="Thông tin nhận dạng" />}
 
         {extra}
 

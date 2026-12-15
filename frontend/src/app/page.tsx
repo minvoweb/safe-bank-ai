@@ -1,10 +1,15 @@
 import Link from "next/link";
 
-const FEATURES = [
-  { href: "/scam-checker", icon: "💬", title: "AI Scam Checker", desc: "Phân tích tin nhắn, đường link có dấu hiệu lừa đảo bằng NLP và Machine Learning." },
-  { href: "/fraud-detection", icon: "📊", title: "Fraud Detection", desc: "Phát hiện giao dịch tài chính bất thường với Random Forest và Isolation Forest." },
-  { href: "/trust-check", icon: "📞", title: "Trust Check", desc: "Phân tích nội dung cuộc gọi, cảnh báo giả danh nhân viên ngân hàng, công an." },
-  { href: "/game", icon: "🎮", title: "Anti-Scam Game", desc: "Mô phỏng tình huống lừa đảo thực tế để nâng cao nhận thức và kỹ năng tự vệ." },
+const TOOLS = [
+  { href: "/tra-cuu?tab=phone", icon: "📱", title: "Kiểm tra số điện thoại", desc: "Số lạ gọi đến, tự xưng ngân hàng, công an" },
+  { href: "/tra-cuu?tab=account", icon: "🏦", title: "Kiểm tra số tài khoản", desc: "Trước khi chuyển tiền, so tên người nhận" },
+  { href: "/scam-checker", icon: "🔗", title: "Kiểm tra link / tin nhắn", desc: "SMS, Zalo, email, lời mời đầu tư" },
+  { href: "/tra-cuu?tab=qr", icon: "🔳", title: "Kiểm tra mã QR", desc: "Giải mã VietQR: ngân hàng, STK, số tiền" },
+  { href: "/image-check?mode=bill", icon: "🧾", title: "Kiểm tra ảnh hóa đơn", desc: "Bill chuyển khoản giả, ảnh bị chỉnh sửa" },
+  { href: "/fraud-detection", icon: "📊", title: "Kiểm tra giao dịch", desc: "Tải sao kê hoặc ảnh chụp giao dịch" },
+  { href: "/trust-check", icon: "📞", title: "Kiểm tra cuộc gọi", desc: "Ghi âm hoặc nội dung cuộc gọi" },
+  { href: "/image-check", icon: "🖼️", title: "Ảnh AI / Deepfake", desc: "Ảnh người thân “gặp nạn”, giấy tờ" },
+  { href: "/tra-cuu?tab=social", icon: "👥", title: "Mạng xã hội & email", desc: "Fanpage “hỗ trợ ngân hàng”, email giả" },
 ];
 
 const THREATS = [
@@ -30,31 +35,54 @@ export default function Home() {
           </h1>
           <p className="mt-5 text-lg text-slate-300">
             SAFE BANK AI ứng dụng Machine Learning và xử lý ngôn ngữ tự nhiên để phát hiện dấu hiệu lừa đảo, đánh giá mức độ rủi ro
-            <b className="text-white"> Thấp – Trung bình – Cao</b> và hướng dẫn bạn cách phòng tránh.
+            <b className="text-white"> Rủi ro thấp – Cần xác minh – Rủi ro cao</b> và hướng dẫn bạn cách phòng tránh.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Link href="/scam-checker" className="btn bg-white text-navy hover:bg-slate-100">
-              Kiểm tra tin nhắn ngay
+            <Link href="/tra-cuu" className="btn bg-white text-navy hover:bg-slate-100">
+              Tra cứu ngay
             </Link>
-            <Link href="/game" className="btn border border-white/30 text-white hover:bg-white/10">
-              Chơi Anti-Scam Game
+            <Link href="/safe-ai" className="btn border border-white/30 text-white hover:bg-white/10">
+              Hỏi SAFE AI
             </Link>
           </div>
         </div>
       </section>
 
       <section>
-        <h2 className="text-2xl font-extrabold text-navy">4 chức năng chính</h2>
-        <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {FEATURES.map((f) => (
-            <Link key={f.href} href={f.href} className="card group p-6 transition hover:-translate-y-1 hover:border-brand-500 hover:shadow-lg">
-              <div className="mb-4 grid h-12 w-12 place-items-center rounded-xl bg-brand-50 text-2xl">{f.icon}</div>
-              <h3 className="font-bold text-navy">{f.title}</h3>
-              <p className="mt-2 text-sm text-slate-600">{f.desc}</p>
-              <p className="mt-4 text-sm font-semibold text-brand-600 group-hover:underline">Dùng thử →</p>
+        <h2 className="text-2xl font-extrabold text-navy">Bạn muốn kiểm tra điều gì?</h2>
+        <p className="mt-1 text-slate-600">Kết quả có 3 mức: <b className="text-emerald-700">Rủi ro thấp</b> · <b className="text-amber-700">Cần xác minh</b> · <b className="text-red-700">Rủi ro cao</b>, kèm lý do và cách xử lý.</p>
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {TOOLS.map((f) => (
+            <Link key={f.href} href={f.href} className="card group flex items-center gap-4 p-5 transition hover:-translate-y-0.5 hover:border-brand-500 hover:shadow-lg">
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-brand-50 text-2xl">{f.icon}</div>
+              <div>
+                <h3 className="font-bold text-navy group-hover:text-brand-700">{f.title}</h3>
+                <p className="text-sm text-slate-600">{f.desc}</p>
+              </div>
             </Link>
           ))}
         </div>
+      </section>
+
+      <section className="grid gap-5 lg:grid-cols-3">
+        <Link href="/safe-ai" className="card group p-6 transition hover:border-brand-500 hover:shadow-lg lg:col-span-1">
+          <div className="text-3xl">🤖</div>
+          <h3 className="mt-3 font-bold text-navy">SAFE AI – Trợ lý an toàn giao dịch</h3>
+          <p className="mt-1 text-sm text-slate-600">Kể tình huống bằng lời, SAFE AI đánh giá mức rủi ro và hướng dẫn từng bước. Không bao giờ hỏi OTP, mật khẩu.</p>
+          <p className="mt-3 text-sm font-semibold text-brand-600 group-hover:underline">Trò chuyện ngay →</p>
+        </Link>
+        <Link href="/bao-cao" className="card group p-6 transition hover:border-brand-500 hover:shadow-lg">
+          <div className="text-3xl">📣</div>
+          <h3 className="mt-3 font-bold text-navy">Báo cáo lừa đảo</h3>
+          <p className="mt-1 text-sm text-slate-600">Gửi số điện thoại, tài khoản, link đáng ngờ để cảnh báo cộng đồng.</p>
+          <p className="mt-3 text-sm font-semibold text-brand-600 group-hover:underline">Gửi báo cáo →</p>
+        </Link>
+        <Link href="/game" className="card group p-6 transition hover:border-brand-500 hover:shadow-lg">
+          <div className="text-3xl">🎮</div>
+          <h3 className="mt-3 font-bold text-navy">Anti-Scam Game</h3>
+          <p className="mt-1 text-sm text-slate-600">10 tình huống lừa đảo thực tế để luyện phản xạ tự vệ.</p>
+          <p className="mt-3 text-sm font-semibold text-brand-600 group-hover:underline">Chơi thử →</p>
+        </Link>
       </section>
 
       <section className="grid gap-6 lg:grid-cols-2">
@@ -77,7 +105,7 @@ export default function Home() {
               ["Người dùng", "Nhập tin nhắn, đường link, nội dung cuộc gọi hoặc dữ liệu giao dịch"],
               ["Tiếp nhận & xử lý", "Chuẩn hóa văn bản (bỏ dấu, tách từ), trích xuất đặc trưng"],
               ["AI phân tích", "Machine Learning – NLP – Phân tích dữ liệu"],
-              ["Đánh giá rủi ro", "Thấp – Trung bình – Cao"],
+              ["Đánh giá rủi ro", "Rủi ro thấp – Cần xác minh – Rủi ro cao"],
               ["Cảnh báo & đề xuất", "Giải thích dấu hiệu đáng ngờ, hướng dẫn phòng tránh"],
             ].map(([t, d], i) => (
               <li key={t} className="flex gap-3">

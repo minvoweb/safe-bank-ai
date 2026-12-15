@@ -1,0 +1,262 @@
+[
+ {
+  "title": "Người gọi tự xưng nhân viên ngân hàng xin OTP",
+  "keywords": [
+   "otp",
+   "nhan vien ngan hang",
+   "ma xac thuc",
+   "huy giao dich",
+   "tong dai",
+   "ngan hang goi"
+  ],
+  "answer": "Đây là chiêu lừa đảo phổ biến nhất. Ngân hàng KHÔNG BAO GIỜ gọi điện, nhắn tin xin mã OTP, mật khẩu hay mã PIN. Ai có OTP là có thể chuyển tiền khỏi tài khoản của bạn.",
+  "steps": [
+   "Ngắt cuộc gọi ngay, không đọc bất kỳ mã nào.",
+   "Tự gọi lại số tổng đài in sau thẻ hoặc trên website chính thức của ngân hàng để kiểm tra.",
+   "Nếu đã đọc OTP: khóa tài khoản/thẻ ngay trong app hoặc qua tổng đài, đổi mật khẩu."
+  ]
+ },
+ {
+  "title": "Giả danh công an, viện kiểm sát yêu cầu chuyển tiền",
+  "keywords": [
+   "cong an",
+   "vien kiem sat",
+   "toa an",
+   "dieu tra",
+   "rua tien",
+   "tai khoan an toan",
+   "tam giu",
+   "lien quan vu an"
+  ],
+  "answer": "Cơ quan công an, viện kiểm sát, tòa án làm việc bằng giấy mời/giấy triệu tập trực tiếp, KHÔNG làm việc qua điện thoại hay Zalo và KHÔNG BAO GIỜ yêu cầu chuyển tiền vào 'tài khoản an toàn', 'tài khoản tạm giữ'.",
+  "steps": [
+   "Cúp máy, không làm theo yêu cầu giữ bí mật.",
+   "Báo cho người thân và đến trực tiếp công an phường/xã để xác minh.",
+   "Gọi 113 nếu bị đe dọa."
+  ]
+ },
+ {
+  "title": "Tôi vừa chuyển nhầm tiền / nhận tiền chuyển nhầm",
+  "keywords": [
+   "chuyen nham",
+   "nham tien",
+   "nham tai khoan",
+   "tra lai",
+   "chuyen lai"
+  ],
+  "answer": "Nếu BẠN chuyển nhầm: liên hệ ngay ngân hàng của bạn để yêu cầu tra soát, cung cấp mã giao dịch; ngân hàng sẽ liên hệ người nhận. Nếu bạn NHẬN tiền 'chuyển nhầm' từ người lạ rồi có người gọi đòi chuyển trả vào một tài khoản khác: đây có thể là bẫy gán nợ của app vay tín dụng đen.",
+  "steps": [
+   "Chỉ hoàn trả qua ngân hàng (tra soát) hoặc tại cơ quan công an, không chuyển trả theo hướng dẫn của người lạ.",
+   "Lưu lại sao kê, tin nhắn, ghi âm cuộc gọi làm bằng chứng.",
+   "Không chuyển trả sang tài khoản khác với tài khoản đã chuyển cho bạn."
+  ]
+ },
+ {
+  "title": "Đã lỡ chuyển tiền cho kẻ lừa đảo, phải làm gì?",
+  "keywords": [
+   "bi lua",
+   "da chuyen",
+   "lo chuyen",
+   "mat tien",
+   "lay lai tien",
+   "bi chiem doat",
+   "lua dao roi"
+  ],
+  "answer": "Thời gian là yếu tố quan trọng nhất. Hãy báo ngân hàng càng sớm càng tốt để yêu cầu phong tỏa tài khoản nhận.",
+  "steps": [
+   "Gọi ngay tổng đài ngân hàng của bạn: yêu cầu tra soát và đề nghị phong tỏa tài khoản nhận.",
+   "Trình báo công an nơi gần nhất, mang theo sao kê, ảnh chụp tin nhắn, số tài khoản kẻ gian.",
+   "Khóa/đổi mật khẩu app ngân hàng, khóa thẻ nếu đã lộ thông tin.",
+   "Cảnh giác với người tự xưng 'hỗ trợ lấy lại tiền' – đó là lừa đảo lần hai.",
+   "Báo cáo số tài khoản, số điện thoại trên trang Báo cáo lừa đảo để cảnh báo người khác."
+  ]
+ },
+ {
+  "title": "Cách nhận biết website giả mạo",
+  "keywords": [
+   "website gia",
+   "trang web",
+   "link",
+   "duong link",
+   "ten mien",
+   "dang nhap",
+   "web gia",
+   "phishing"
+  ],
+  "answer": "Website giả thường nhái tên ngân hàng bằng tên miền gần giống (vietcornbank, vcb-xacthuc.xyz), dùng đuôi rẻ (.xyz, .top, .vip), link rút gọn, hoặc lồng tên thật vào đầu (vietcombank.com.vn-khuyenmai.top).",
+  "steps": [
+   "Đọc kỹ tên miền ngay trước dấu '/' đầu tiên.",
+   "Không đăng nhập ngân hàng qua link trong tin nhắn/email; tự mở app chính thức.",
+   "Dùng công cụ AI Scam Checker để kiểm tra link trước khi bấm."
+  ]
+ },
+ {
+  "title": "Tin nhắn mạo danh ngân hàng, thông báo khóa tài khoản",
+  "keywords": [
+   "tin nhan",
+   "sms",
+   "bi khoa",
+   "tam khoa",
+   "cap nhat",
+   "sinh trac hoc",
+   "brandname",
+   "xac thuc tai khoan"
+  ],
+  "answer": "Kẻ gian dùng trạm phát sóng giả để gửi tin nhắn mang tên ngân hàng (brandname) kèm link giả. Ngân hàng không gửi link yêu cầu đăng nhập hay cập nhật sinh trắc học qua tin nhắn.",
+  "steps": [
+   "Không bấm link trong tin nhắn.",
+   "Mở trực tiếp app ngân hàng để xem thông báo thật.",
+   "Dán tin nhắn vào AI Scam Checker để phân tích."
+  ]
+ },
+ {
+  "title": "Lời mời đầu tư lợi nhuận cao",
+  "keywords": [
+   "dau tu",
+   "loi nhuan",
+   "lai cao",
+   "x2",
+   "forex",
+   "coin",
+   "tien ao",
+   "san giao dich",
+   "cam ket",
+   "hoa hong",
+   "lai suat 30"
+  ],
+  "answer": "Cam kết lợi nhuận cao, 'không rủi ro', cho rút lãi vài lần đầu để tạo niềm tin rồi yêu cầu nạp số tiền lớn là dấu hiệu điển hình của lừa đảo đầu tư (Ponzi, sàn ảo).",
+  "steps": [
+   "Không nạp tiền vào sàn/app không được cấp phép.",
+   "Kiểm tra giấy phép của tổ chức trên website cơ quan quản lý.",
+   "Không tin ảnh chụp lợi nhuận, nhóm Telegram/Zalo 'chuyên gia'."
+  ]
+ },
+ {
+  "title": "Việc nhẹ lương cao, làm nhiệm vụ online",
+  "keywords": [
+   "viec nhe",
+   "luong cao",
+   "nhiem vu",
+   "cong tac vien",
+   "chot don",
+   "tha tim",
+   "lam tai nha",
+   "tuyen dung"
+  ],
+  "answer": "Lừa đảo 'làm nhiệm vụ': cho bạn nhận hoa hồng nhỏ vài lần đầu, sau đó yêu cầu nạp tiền ngày càng lớn để 'mở khóa' rồi chiếm đoạt.",
+  "steps": [
+   "Công việc thật không yêu cầu bạn nạp tiền trước.",
+   "Chặn và báo cáo tài khoản mời chào.",
+   "Không cung cấp ảnh căn cước, thông tin ngân hàng."
+  ]
+ },
+ {
+  "title": "Deepfake – giả mạo khuôn mặt, giọng nói người thân",
+  "keywords": [
+   "deepfake",
+   "video call",
+   "goi video",
+   "gia giong",
+   "gia mat",
+   "nguoi than",
+   "vay tien",
+   "muon tien",
+   "con gap nan",
+   "cap cuu"
+  ],
+  "answer": "Kẻ gian dùng AI giả khuôn mặt, giọng nói người thân trong cuộc gọi video ngắn, hình mờ để vay tiền gấp.",
+  "steps": [
+   "Gọi lại số điện thoại quen thuộc của người thân để xác minh.",
+   "Hỏi một câu chỉ người thân mới biết.",
+   "Yêu cầu quay ngang mặt, đưa tay qua mặt – deepfake thường méo hình.",
+   "Dùng công cụ Ảnh AI để kiểm tra ảnh đáng ngờ."
+  ]
+ },
+ {
+  "title": "Mã QR thanh toán bị tráo, QR lạ",
+  "keywords": [
+   "qr",
+   "ma qr",
+   "quet ma",
+   "vietqr",
+   "dan de"
+  ],
+  "answer": "Kẻ gian có thể dán mã QR của mình đè lên mã của cửa hàng, hoặc gửi QR dẫn tới trang web giả. Sau khi quét, app ngân hàng sẽ hiện tên chủ tài khoản thật.",
+  "steps": [
+   "Đối chiếu tên người nhận hiện trong app với tên cửa hàng/người bán trước khi bấm chuyển.",
+   "Không quét QR dẫn tới trang web yêu cầu đăng nhập ngân hàng.",
+   "Dùng công cụ Tra cứu > Mã QR để giải mã và kiểm tra."
+  ]
+ },
+ {
+  "title": "Bill chuyển khoản giả khi bán hàng online",
+  "keywords": [
+   "bill",
+   "bien lai",
+   "hoa don",
+   "anh chuyen khoan",
+   "da chuyen tien",
+   "ban hang online",
+   "bill gia",
+   "giao hang"
+  ],
+  "answer": "Người mua gửi ảnh 'chuyển khoản thành công' bị chỉnh sửa hoặc tạo bằng AI để nhận hàng. Ảnh bill không phải bằng chứng đã nhận tiền.",
+  "steps": [
+   "Chỉ giao hàng khi app ngân hàng của BẠN báo biến động số dư tiền vào.",
+   "Không tin tin nhắn SMS 'báo có' từ số lạ.",
+   "Dùng công cụ Fraud Detection > tải ảnh bill để kiểm tra dấu hiệu chỉnh sửa."
+  ]
+ },
+ {
+  "title": "Kiểm tra số tài khoản trước khi chuyển tiền",
+  "keywords": [
+   "so tai khoan",
+   "stk",
+   "kiem tra tai khoan",
+   "ten chu tai khoan",
+   "nguoi nhan"
+  ],
+  "answer": "Trước khi chuyển, nhập số tài khoản vào app (chưa bấm chuyển) để xem tên chủ tài khoản thật và đối chiếu. Cơ quan nhà nước, ngân hàng không bao giờ yêu cầu chuyển vào tài khoản cá nhân.",
+  "steps": [
+   "Dùng công cụ Tra cứu > Số tài khoản để kiểm tra phản ánh từ cộng đồng.",
+   "Gọi xác minh trực tiếp với người nhận qua số quen thuộc."
+  ]
+ },
+ {
+  "title": "Cài ứng dụng lạ, VNeID giả, điều khiển màn hình",
+  "keywords": [
+   "cai app",
+   "cai ung dung",
+   "apk",
+   "vneid",
+   "dinh danh",
+   "dieu khien",
+   "teamviewer",
+   "ultraviewer",
+   "dich vu cong"
+  ],
+  "answer": "App giả (file .apk qua link Zalo) có thể đọc tin nhắn OTP và điều khiển điện thoại để rút tiền.",
+  "steps": [
+   "Chỉ cài app từ App Store / Google Play.",
+   "Không cấp quyền trợ năng, điều khiển màn hình cho app lạ.",
+   "Nếu đã cài: ngắt mạng, gỡ app, liên hệ ngân hàng khóa tài khoản."
+  ]
+ },
+ {
+  "title": "Bảo vệ tài khoản ngân hàng",
+  "keywords": [
+   "bao ve",
+   "bao mat",
+   "an toan",
+   "phong tranh",
+   "meo",
+   "kinh nghiem"
+  ],
+  "answer": "Nguyên tắc vàng: không chia sẻ OTP/mật khẩu, không bấm link lạ, không cài app ngoài kho chính thức, bật thông báo biến động số dư, đặt hạn mức chuyển tiền hợp lý.",
+  "steps": [
+   "Đổi mật khẩu định kỳ, không dùng chung mật khẩu.",
+   "Bật sinh trắc học trong app chính thức.",
+   "Chơi Anti-Scam Game để luyện nhận diện tình huống."
+  ]
+ }
+]

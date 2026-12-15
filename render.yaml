@@ -5,15 +5,19 @@ services:
     runtime: python
     rootDir: backend
     plan: free
-    # Gói free chỉ có 512MB RAM: dùng mô hình giọng nói "base" (nhẹ). Máy cá nhân mặc định dùng "small" (chính xác hơn).
+    # Gói free chỉ có 512MB RAM, không đủ chạy mô hình giọng nói tốt → nên điền GROQ_API_KEY (miễn phí).
     buildCommand: pip install -r requirements.txt && python -m app.train
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
+      - key: GROQ_API_KEY
+        sync: false
       - key: WHISPER_MODEL
         value: base
+      - key: WHISPER_PRELOAD
+        value: "0"
       - key: ALLOWED_ORIGINS
         value: "*"
       - key: SUPABASE_URL

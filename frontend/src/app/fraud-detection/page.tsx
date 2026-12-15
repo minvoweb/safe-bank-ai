@@ -2,6 +2,7 @@
 import { useState } from "react";
 import PageHeader, { EmptyResult, ErrorBox, Spinner } from "@/components/PageHeader";
 import RiskResultView from "@/components/RiskResult";
+import StatementUpload, { type TxFeatures } from "@/components/StatementUpload";
 import { postJSON, type RiskResult } from "@/lib/api";
 
 type Tx = {
@@ -71,6 +72,14 @@ export default function FraudPage() {
   const [err, setErr] = useState("");
   const [result, setResult] = useState<RiskResult | null>(null);
   const set = <K extends keyof Tx>(k: K, v: Tx[K]) => setTx((t) => ({ ...t, [k]: v }));
+  const [mode, setMode] = useState<"upload" | "manual">("upload");
+
+  function openDetail(f: TxFeatures, note: string) {
+    setTx({ ...NORMAL, ...f, avg_amount: Math.round(f.avg_amount), new_device: false, location_change: false, on_call: false, note: note.slice(0, 300) });
+    setResult(null);
+    setMode("manual");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -94,8 +103,18 @@ export default function FraudPage() {
       <PageHeader
         tag="Chức năng 2"
         title="Fraud Detection – Giao dịch bất thường"
-        desc="Mô phỏng một giao dịch chuyển tiền. Mô hình Random Forest kết hợp Isolation Forest đánh giá mức độ bất thường so với hành vi thông thường."
+        desc="Tải bản sao kê hoặc ảnh chụp giao dịch: AI tự đọc từng giao dịch, so với thói quen chi tiêu của bạn và đánh dấu giao dịch đáng ngờ (Random Forest + Isolation Forest)."
       />
+      <div className="mb-6 inline-grid grid-cols-2 gap-1 rounded-xl bg-slate-200/70 p-1 text-sm font-semibold">
+        {([["upload", "📄 Tải sao kê / ảnh giao dịch"], ["manual", "✍️ Nhập tay một giao dịch"]] as const).map(([k, l]) => (
+          <button type="button" key={k} onClick={() => setMode(k)}
+            className={`rounded-lg px-4 py-2 transition ${mode === k ? "bg-white text-brand-700 shadow" : "text-slate-600 hover:text-slate-900"}`}>
+            {l}
+          </button>
+        ))}
+      </div>
+      {mode === "upload" && <StatementUpload onDetail={openDetail} />}
+      {mode === "manual" && (
       <div className="grid gap-6 lg:grid-cols-2">
         <form onSubmit={submit} className="card space-y-4 p-6">
           <div className="flex flex-wrap gap-2">
@@ -108,12 +127,12 @@ export default function FraudPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
               <span className="mb-1 block text-sm font-semibold text-slate-800">Số tiền chuyển (VND)</span>
-              <input className="input" type="number" min={1000} step={1000} value={tx.amount} onChange={(e) => set("amount", Number(e.target.value))} />
+              <input className="input" type="number" min={1} step="any" value={tx.amount} onChange={(e) => set("amount", Number(e.target.value))} />
               <span className="text-xs text-slate-500">{fmt(tx.amount)} đ</span>
             </label>
             <label className="block">
               <span className="mb-1 block text-sm font-semibold text-slate-800">Mức chuyển trung bình (VND)</span>
-              <input className="input" type="number" min={1000} step={1000} value={tx.avg_amount} onChange={(e) => set("avg_amount", Number(e.target.value))} />
+              <input className="input" type="number" min={1} step="any" value={tx.avg_amount} onChange={(e) => set("avg_amount", Number(e.target.value))} />
               <span className="text-xs text-slate-500">{fmt(tx.avg_amount)} đ</span>
             </label>
             <label className="block">
@@ -170,6 +189,7 @@ export default function FraudPage() {
           <EmptyResult text="Chọn một kịch bản hoặc nhập thông tin giao dịch rồi bấm Đánh giá." />
         )}
       </div>
+      )}
     </>
   );
 }

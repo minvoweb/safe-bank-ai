@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Be_Vietnam_Pro } from "next/font/google";
 import Nav from "@/components/Nav";
+import SafeAiFab from "@/components/SafeAiFab";
 import "./globals.css";
 
 const font = Be_Vietnam_Pro({
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           SAFE BANK AI · Sản phẩm demo phục vụ cuộc thi · Mô hình huấn luyện trên dữ liệu giả lập, không thay thế cảnh báo
           chính thức của ngân hàng.
         </footer>
+        <SafeAiFab />
       </body>
     </html>
   );

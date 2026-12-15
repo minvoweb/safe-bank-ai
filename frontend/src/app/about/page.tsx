@@ -19,9 +19,13 @@ const TECH = [
   ["Backend", "Python, FastAPI"],
   ["Machine Learning", "Scikit-learn (Logistic Regression, Random Forest, Isolation Forest)"],
   ["Xử lý ngôn ngữ", "NLP: chuẩn hóa tiếng Việt, TF-IDF n-gram từ & ký tự"],
-  ["Giọng nói", "Whisper (faster-whisper): chuyển ghi âm cuộc gọi thành văn bản tiếng Việt"],
-  ["Xử lý dữ liệu", "Pandas, NumPy"],
-  ["Cơ sở dữ liệu", "Supabase (lưu lịch sử kiểm tra – tùy chọn)"],
+  ["Giọng nói", "Whisper large-v3 (Groq) / PhoWhisper của VinAI (faster-whisper) / Web Speech API: chuyển cuộc gọi thành văn bản tiếng Việt"],
+  ["Xử lý dữ liệu", "Pandas, NumPy; đọc sao kê CSV/Excel/PDF (pdfplumber), ảnh giao dịch (Groq vision / EasyOCR)"],
+  ["Ảnh AI / Deepfake", "Siêu dữ liệu C2PA/EXIF, ELA, phổ Fourier, mô hình Swin (Organika/sdxl-detector)"],
+  ["Tra cứu", "Danh sách cảnh báo mẫu + báo cáo cộng đồng (SQLite/Supabase), RDAP tuổi tên miền, giải mã VietQR (EMVCo, CRC16) bằng OpenCV"],
+  ["Bill chuyển khoản", "ELA, siêu dữ liệu, so số tiền bằng chữ với bằng số, mã giao dịch, thời gian, trạng thái (đọc ảnh bằng Groq vision / EasyOCR)"],
+  ["Chatbot SAFE AI", "Groq LLM (gpt-oss / Llama 3.3) gọi các công cụ kiểm tra; không có khóa thì dùng luật + kho kiến thức; tự che OTP/mật khẩu"],
+  ["Cơ sở dữ liệu", "Supabase (lịch sử kiểm tra, báo cáo cộng đồng – tùy chọn)"],
   ["Huấn luyện AI", "Google Colab / máy cá nhân (app/train.py)"],
   ["Deploy", "Vercel (frontend), Render (backend)"],
 ];
@@ -94,9 +98,9 @@ export default function AboutPage() {
                 Tổng lượt kiểm tra: <b className="text-2xl text-brand-600">{s.total}</b>
               </p>
               <p className="flex gap-2">
-                <span className="rounded bg-emerald-100 px-2 py-0.5 text-emerald-800">Thấp {s.by_level.low ?? 0}</span>
-                <span className="rounded bg-amber-100 px-2 py-0.5 text-amber-800">TB {s.by_level.medium ?? 0}</span>
-                <span className="rounded bg-red-100 px-2 py-0.5 text-red-800">Cao {s.by_level.high ?? 0}</span>
+                <span className="rounded bg-emerald-100 px-2 py-0.5 text-emerald-800">Rủi ro thấp {s.by_level.low ?? 0}</span>
+                <span className="rounded bg-amber-100 px-2 py-0.5 text-amber-800">Cần xác minh {s.by_level.medium ?? 0}</span>
+                <span className="rounded bg-red-100 px-2 py-0.5 text-red-800">Rủi ro cao {s.by_level.high ?? 0}</span>
               </p>
               <p className="text-xs text-slate-500">Lưu trữ: {s.storage === "supabase" ? "Supabase" : "bộ nhớ tạm (chưa cấu hình Supabase)"}</p>
             </div>
@@ -124,8 +128,25 @@ export default function AboutPage() {
             <li><b className="text-navy">Tin nhắn / cuộc gọi:</b> 55% xác suất từ mô hình NLP + 45% điểm từ 13 nhóm dấu hiệu (OTP, đe dọa, giả danh, giữ bí mật, cài app lạ...). Link đáng ngờ trong tin nhắn làm tăng điểm.</li>
             <li><b className="text-navy">Đường link:</b> Random Forest trên 12 đặc trưng (đuôi tên miền, IP, link rút gọn, tên miền nhái, HTTPS...).</li>
             <li><b className="text-navy">Giao dịch:</b> 85% xác suất từ Random Forest + 15% nếu Isolation Forest phát hiện bất thường.</li>
-            <li><b className="text-navy">Phân mức:</b> dưới 35 điểm = Thấp, 35–64 = Trung bình, từ 65 = Cao.</li>
+            <li><b className="text-navy">Phân mức:</b> dưới 35 điểm = Rủi ro thấp, 35–64 = Cần xác minh, từ 65 = Rủi ro cao.</li>
           </ul>
+        </div>
+      </div>
+
+      <div className="mt-6 card p-6">
+        <h2 className="text-lg font-bold text-navy">Mô hình bảo vệ 3 lớp</h2>
+        <div className="mt-4 grid gap-4 md:grid-cols-3">
+          {[
+            ["1", "Cơ sở dữ liệu", "Đối chiếu số điện thoại, số tài khoản, tên miền, trang mạng xã hội, email với danh sách cảnh báo. Bản demo dùng danh sách MẪU (dữ liệu giả lập), có thể thay bằng nguồn chính thức."],
+            ["2", "AI phát hiện", "NLP + Machine Learning đọc nội dung tin nhắn, cuộc gọi, link, giao dịch, ảnh; luật nhận diện chiêu lừa; kiểm tra mã QR VietQR (CRC), bill chuyển khoản, tuổi tên miền."],
+            ["3", "Cộng đồng báo cáo", "Người dùng gửi phản ánh. Phản ánh chưa xác minh chỉ nâng mức lên “Cần xác minh” (từ 3 phản ánh: “Rủi ro cao”), không bao giờ khẳng định ai là lừa đảo."],
+          ].map(([n, t, d]) => (
+            <div key={n} className="rounded-2xl border border-slate-200 p-4">
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-brand-600 text-sm font-bold text-white">{n}</span>
+              <h3 className="mt-3 font-bold text-navy">{t}</h3>
+              <p className="mt-1 text-sm text-slate-600">{d}</p>
+            </div>
+          ))}
         </div>
       </div>
     </>

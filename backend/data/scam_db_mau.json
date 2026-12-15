@@ -1,0 +1,16 @@
+{
+  "_ghi_chu": "DỮ LIỆU MINH HỌA (giả lập) phục vụ demo. Không phải danh sách lừa đảo thật. Khi triển khai thật cần nguồn dữ liệu đã xác minh (cơ quan chức năng, ngân hàng, tingia.gov.vn...).",
+  "entries": [
+    {"type": "phone", "value": "0123456789", "category": "Giả danh công an", "note": "Gọi yêu cầu chuyển tiền vào 'tài khoản tạm giữ'"},
+    {"type": "phone", "value": "0129999888", "category": "Giả danh nhân viên ngân hàng", "note": "Xin mã OTP để 'hủy giao dịch'"},
+    {"type": "phone", "value": "0128000111", "category": "Lừa đảo việc làm online", "note": "Mời làm nhiệm vụ, nạp tiền nhận hoa hồng"},
+    {"type": "bank_account", "value": "0001112223334", "category": "Tài khoản nhận tiền lừa đảo", "note": "Nhận tiền 'nộp phí xác minh hồ sơ'"},
+    {"type": "bank_account", "value": "0009998887776", "category": "Tài khoản nhận tiền lừa đảo", "note": "Nhận tiền 'tài khoản an toàn'"},
+    {"type": "domain", "value": "vcb-xacthuc.xyz", "category": "Website giả mạo ngân hàng", "note": "Trang đăng nhập giả Vietcombank"},
+    {"type": "domain", "value": "vietcornbank-secure.com", "category": "Website giả mạo ngân hàng", "note": "Nhái tên miền, thu thập mật khẩu"},
+    {"type": "domain", "value": "dichvucong-vneid.online", "category": "Giả mạo dịch vụ công", "note": "Dụ cài app giả mạo VNeID"},
+    {"type": "social", "value": "facebook.com/hotro.khachhang.nganhang24h", "category": "Fanpage giả mạo ngân hàng", "note": "Tự xưng CSKH, xin thông tin thẻ"},
+    {"type": "social", "value": "t.me/dautu_x2_moingay", "category": "Lừa đảo đầu tư", "note": "Cam kết lãi 30%/tháng"},
+    {"type": "email", "value": "support@vietcornbank-secure.com", "category": "Email giả mạo ngân hàng", "note": "Yêu cầu cập nhật thông tin qua link"}
+  ]
+}

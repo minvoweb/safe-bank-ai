@@ -4,10 +4,14 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 
 export const LINKS = [
-  { href: "/scam-checker", label: "AI Scam Checker" },
-  { href: "/fraud-detection", label: "Fraud Detection" },
-  { href: "/trust-check", label: "Trust Check" },
-  { href: "/game", label: "Anti-Scam Game" },
+  { href: "/tra-cuu", label: "Tra cứu" },
+  { href: "/scam-checker", label: "Tin nhắn" },
+  { href: "/fraud-detection", label: "Giao dịch" },
+  { href: "/trust-check", label: "Cuộc gọi" },
+  { href: "/image-check", label: "Ảnh & hóa đơn" },
+  { href: "/safe-ai", label: "SAFE AI" },
+  { href: "/bao-cao", label: "Báo cáo" },
+  { href: "/game", label: "Game" },
   { href: "/about", label: "Cách hoạt động" },
 ];
 
@@ -36,12 +40,12 @@ export default function Nav() {
         <Link href="/" onClick={() => setOpen(false)}>
           <Logo />
         </Link>
-        <nav className="hidden gap-1 md:flex">
+        <nav className="hidden gap-0.5 lg:flex">
           {LINKS.map((l) => (
             <Link
               key={l.href}
               href={l.href}
-              className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
+              className={`whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-medium transition ${
                 path === l.href ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-100"
               }`}
             >
@@ -49,14 +53,14 @@ export default function Nav() {
             </Link>
           ))}
         </nav>
-        <button className="rounded-lg p-2 md:hidden" onClick={() => setOpen(!open)} aria-label="Mở menu">
+        <button className="rounded-lg p-2 lg:hidden" onClick={() => setOpen(!open)} aria-label="Mở menu">
           <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M4 6h16M4 12h16M4 18h16" />
           </svg>
         </button>
       </div>
       {open && (
-        <nav className="flex flex-col border-t border-slate-200 px-4 py-2 md:hidden">
+        <nav className="flex flex-col border-t border-slate-200 px-4 py-2 lg:hidden">
           {LINKS.map((l) => (
             <Link key={l.href} href={l.href} onClick={() => setOpen(false)} className="rounded-lg px-3 py-2 text-slate-700">
               {l.label}

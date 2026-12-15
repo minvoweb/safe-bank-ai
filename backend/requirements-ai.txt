@@ -1,0 +1,7 @@
+# Thư viện AI nặng (TÙY CHỌN, chỉ cài trên máy cá nhân, ~1–2GB, KHÔNG cài trên Render gói free):
+# - Mô hình học sâu phát hiện ảnh AI (Organika/sdxl-detector) cho chức năng Kiểm tra ảnh AI
+# - EasyOCR đọc chữ tiếng Việt trong ảnh chụp giao dịch khi không có GROQ_API_KEY
+# Trên Windows, lệnh pip cài torch bản CPU (không cần card đồ họa).
+torch>=2.2
+transformers>=4.40
+easyocr>=1.7

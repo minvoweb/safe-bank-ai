@@ -17,6 +17,8 @@ export type RiskResult = {
   impersonation_suspected?: boolean;
   anomaly?: boolean;
   feature_importance?: Record<string, number>;
+  info?: Record<string, unknown>;
+  db?: { value: string; verified: number; community: number };
 };
 
 export async function postJSON<T>(path: string, body: unknown): Promise<T> {

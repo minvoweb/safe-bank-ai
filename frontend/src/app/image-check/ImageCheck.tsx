@@ -1,0 +1,225 @@
+"use client";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import PageHeader, { EmptyResult, ErrorBox, Spinner } from "@/components/PageHeader";
+import RiskResultView, { InfoTable } from "@/components/RiskResult";
+import { postForm, type RiskResult } from "@/lib/api";
+
+type ImageResult = Omit<RiskResult, "ml_probability"> & {
+  ml_probability: number | null;
+  model_used: string | null;
+  model_note: string | null;
+  metadata: Record<string, string>;
+  metrics: Record<string, string | number>;
+  ela_image: string;
+};
+
+type BillResult = RiskResult & {
+  image: { metadata: Record<string, string>; metrics: Record<string, string | number>; ela_image: string };
+  how_to_verify: string[];
+  note: string;
+  extracted: Record<string, string | null>;
+  source: string;
+  read_error: string | null;
+};
+
+const MODES = [
+  { id: "ai", label: "🖼️ Ảnh AI / Deepfake" },
+  { id: "bill", label: "🧾 Ảnh hóa đơn chuyển khoản" },
+] as const;
+
+export default function ImageCheck() {
+  const params = useSearchParams();
+  const [mode, setMode] = useState<"ai" | "bill">(params.get("mode") === "bill" ? "bill" : "ai");
+  const [bill, setBill] = useState<BillResult | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState("");
+  const [result, setResult] = useState<ImageResult | null>(null);
+
+  const preview = useMemo(() => (file ? URL.createObjectURL(file) : ""), [file]);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+
+  async function loadSample(name = "anh-ai-mau.png") {
+    const blob = await (await fetch(`/mau/${name}`)).blob();
+    setFile(new File([blob], name, { type: name.endsWith(".jpg") ? "image/jpeg" : "image/png" }));
+    setResult(null);
+    setBill(null);
+  }
+
+  function switchMode(m: "ai" | "bill") {
+    setMode(m);
+    setResult(null);
+    setBill(null);
+    setErr("");
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!file) return;
+    setErr("");
+    setLoading(true);
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+    try {
+      if (mode === "bill") setBill(await postForm<BillResult>("/api/bill-check", fd));
+      else setResult(await postForm<ImageResult>("/api/image-check", fd));
+    } catch (e) {
+      setErr((e as Error).message);
+      setResult(null);
+      setBill(null);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        tag="Ảnh & hóa đơn"
+        title={mode === "bill" ? "Kiểm tra ảnh hóa đơn chuyển khoản" : "Kiểm tra ảnh AI / Deepfake"}
+        desc={mode === "bill"
+          ? "Người mua gửi ảnh “chuyển khoản thành công”? Hệ thống tìm dấu hiệu bill giả: dấu vết chỉnh sửa (ELA, siêu dữ liệu), số tiền bằng chữ lệch bằng số, mã giao dịch sai định dạng, thời gian, trạng thái bất thường."
+          : "Tải lên ảnh nghi ngờ (ảnh người thân 'gặp nạn', ảnh giấy tờ, ảnh đại diện...). Hệ thống phân tích siêu dữ liệu, dấu vết điểm ảnh và mô hình học sâu để tìm dấu hiệu ảnh do AI tạo ra hoặc bị chỉnh sửa."}
+      />
+      <div className="mb-6 flex flex-wrap gap-2">
+        {MODES.map((m) => (
+          <button key={m.id} onClick={() => switchMode(m.id)}
+            className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${mode === m.id ? "bg-brand-600 text-white shadow" : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"}`}>
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <form onSubmit={submit} className="card space-y-4 p-6">
+          <label className="flex min-h-[260px] cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-center transition hover:border-brand-500 hover:bg-brand-50">
+            {preview && file ? (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={preview} alt="Ảnh cần kiểm tra" className="max-h-72 rounded-xl object-contain" />
+                <span className="text-xs text-slate-500">{file.name} · {(file.size / 1024 / 1024).toFixed(2)} MB · bấm để chọn ảnh khác</span>
+              </>
+            ) : (
+              <>
+                <span className="text-4xl">🖼️</span>
+                <span className="font-semibold text-slate-800">Chọn ảnh cần kiểm tra</span>
+                <span className="text-xs text-slate-500">JPG, PNG, WEBP · tối đa 15MB</span>
+              </>
+            )}
+            <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
+              onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null); setBill(null); }} />
+          </label>
+          {mode === "ai" ? (
+            <button type="button" className="chip" onClick={() => loadSample()}>Dùng ảnh AI mẫu</button>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="chip" onClick={() => loadSample("bill-gia-mau.jpg")}>Bill giả mẫu (đã sửa số tiền)</button>
+              <button type="button" className="chip" onClick={() => loadSample("anh-giao-dich-mau.png")}>Bill thật mẫu</button>
+            </div>
+          )}
+          {err && <ErrorBox msg={err} />}
+          <button className="btn-primary w-full" disabled={loading || !file}>
+            {loading && <Spinner />} {loading ? "Đang phân tích ảnh..." : mode === "bill" ? "Kiểm tra hóa đơn" : "Kiểm tra ảnh"}
+          </button>
+          {mode === "bill" ? (
+            <div className="rounded-xl bg-amber-50 p-4 text-xs leading-relaxed text-amber-900">
+              <b>Chỉ là cảnh báo:</b> bill giả làm tinh vi có thể không để lại dấu vết, bill thật cũng có thể bị đánh giá nhầm.
+              Cách duy nhất chắc chắn: <b>mở app ngân hàng của bạn và kiểm tra số dư / lịch sử nhận tiền</b>. Không giao hàng chỉ vì nhìn thấy ảnh bill.
+            </div>
+          ) : (
+            <div className="rounded-xl bg-amber-50 p-4 text-xs leading-relaxed text-amber-900">
+            <b>Giới hạn:</b> chưa có công cụ nào phát hiện ảnh AI chính xác 100%. Ảnh gửi qua Zalo/Facebook bị nén và mất thông tin gốc;
+            ảnh từ công cụ AI đời mới có thể qua mặt mô hình. Kết quả “Rủi ro thấp” không chứng minh ảnh là thật. Luôn xác minh qua kênh khác
+            trước khi chuyển tiền.
+          </div>
+          )}
+        </form>
+
+        {mode === "bill" ? (
+          bill ? (
+            <RiskResultView
+              result={{ ...bill, advice: bill.how_to_verify }}
+              titles={{ low: "Chưa thấy dấu hiệu bill giả", medium: "Có dấu hiệu cần xác minh", high: "Nhiều dấu hiệu bill giả / chỉnh sửa" }}
+              extra={
+                <>
+                  <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
+                    Nguồn đọc nội dung: <b>{bill.source}</b>
+                    {bill.read_error && <> · {bill.read_error} (hiện chỉ kiểm tra dấu vết chỉnh sửa ảnh, chưa so số tiền bằng chữ / mã giao dịch).</>}
+                  </p>
+                  <InfoTable data={bill.extracted} title="Thông tin đọc được trên bill" />
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <figure>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={preview} alt="Ảnh bill" className="h-48 w-full rounded-xl bg-slate-100 object-contain" />
+                      <figcaption className="mt-1 text-center text-xs text-slate-500">Ảnh gốc</figcaption>
+                    </figure>
+                    <figure>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={bill.image.ela_image} alt="Bản đồ ELA" className="h-48 w-full rounded-xl bg-black object-contain" />
+                      <figcaption className="mt-1 text-center text-xs text-slate-500">Bản đồ ELA (vùng sáng lệch = nghi bị sửa)</figcaption>
+                    </figure>
+                  </div>
+                  <InfoTable data={bill.image.metadata} title="Siêu dữ liệu ảnh" />
+                  <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">⚠️ {bill.note}</p>
+                </>
+              }
+            />
+          ) : (
+            <EmptyResult text="Kết quả kiểm tra hóa đơn sẽ hiển thị ở đây." />
+          )
+        ) : result ? (
+          <RiskResultView
+            result={{ ...result, ml_probability: result.ml_probability ?? undefined, rule_score: undefined }}
+            titles={{ low: "Chưa thấy dấu hiệu ảnh AI", medium: "Có dấu hiệu nghi ngờ", high: "Nhiều khả năng là ảnh AI / chỉnh sửa" }}
+            extra={
+              <>
+                {result.model_note && (
+                  <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
+                    ℹ️ {result.model_note} Hiện chỉ phân tích bằng siêu dữ liệu và dấu vết điểm ảnh nên kết quả tối đa ở mức “Cần xác minh”
+                    (trừ khi tìm thấy dấu vân tay AI trong file).
+                  </p>
+                )}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <figure>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={preview} alt="Ảnh gốc" className="h-40 w-full rounded-xl bg-slate-100 object-contain" />
+                    <figcaption className="mt-1 text-center text-xs text-slate-500">Ảnh gốc</figcaption>
+                  </figure>
+                  <figure>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={result.ela_image} alt="Bản đồ ELA" className="h-40 w-full rounded-xl bg-black object-contain" />
+                    <figcaption className="mt-1 text-center text-xs text-slate-500">Bản đồ ELA (vùng sáng lệch = nghi chỉnh sửa)</figcaption>
+                  </figure>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <h3 className="mb-2 text-sm font-bold text-slate-900">Siêu dữ liệu</h3>
+                    <dl className="space-y-1 text-xs">
+                      {Object.entries(result.metadata).map(([k, v]) => (
+                        <div key={k} className="flex justify-between gap-2 border-b border-slate-100 py-1">
+                          <dt className="text-slate-500">{k}</dt><dd className="text-right font-medium text-slate-800">{v}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                  <div>
+                    <h3 className="mb-2 text-sm font-bold text-slate-900">Chỉ số pháp y ảnh</h3>
+                    <dl className="space-y-1 text-xs">
+                      {Object.entries(result.metrics).map(([k, v]) => (
+                        <div key={k} className="flex justify-between gap-2 border-b border-slate-100 py-1">
+                          <dt className="text-slate-500">{k}</dt><dd className="font-mono text-slate-800">{v}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                </div>
+              </>
+            }
+          />
+        ) : (
+          <EmptyResult text="Kết quả phân tích ảnh sẽ hiển thị ở đây." />
+        )}
+      </div>
+    </>
+  );
+}

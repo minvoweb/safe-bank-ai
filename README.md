@@ -5,11 +5,18 @@ Nền tảng web ứng dụng AI hỗ trợ **phát hiện, cảnh báo và phò
 | Chức năng | Mô tả | Mô hình |
 |---|---|---|
 | **AI Scam Checker** | Phân tích tin nhắn, đường link lừa đảo | TF-IDF (từ + ký tự) + Logistic Regression; Random Forest cho URL |
-| **Fraud Detection** | Phát hiện giao dịch chuyển tiền bất thường | Random Forest + Isolation Forest |
+| **Fraud Detection** | **Tải sao kê (Excel/CSV/PDF) hoặc ảnh chụp giao dịch**, chấm rủi ro từng giao dịch; hoặc nhập tay | Random Forest + Isolation Forest; Groq vision / EasyOCR đọc ảnh |
 | **Trust Check** | Phân tích cuộc gọi (gõ nội dung, **tải file ghi âm** hoặc **ghi âm trực tiếp**), cảnh báo giả danh | Whisper (giọng nói → văn bản) + TF-IDF + Logistic Regression + bộ luật |
+| **Kiểm tra ảnh AI** | Phát hiện ảnh do AI tạo / chỉnh sửa (Deepfake) | Siêu dữ liệu C2PA/EXIF + ELA + phổ Fourier + mô hình Swin (tùy chọn) |
+| **Tra cứu** | Số điện thoại, số tài khoản (so tên người nhận), **mã QR thanh toán VietQR**, trang mạng xã hội, email | Cơ sở dữ liệu cảnh báo + báo cáo cộng đồng + luật + RDAP tuổi tên miền + giải mã EMVCo/CRC |
+| **Kiểm tra hóa đơn** | Phát hiện **bill chuyển khoản giả / bị chỉnh sửa** | ELA, siêu dữ liệu, so số tiền bằng chữ với bằng số, mã giao dịch, thời gian, trạng thái |
+| **SAFE AI** | Chatbot trợ lý an toàn giao dịch, gọi các công cụ kiểm tra | Groq LLM (tùy chọn) hoặc luật + kho kiến thức |
+| **Báo cáo lừa đảo** | Người dùng gửi phản ánh cho cộng đồng | SQLite / Supabase |
 | **Anti-Scam Game** | 10 tình huống mô phỏng lừa đảo, tính điểm và combo | (giao diện) |
 
-Mỗi lần kiểm tra trả về **mức rủi ro Thấp / Trung bình / Cao**, điểm rủi ro 0–100, **danh sách dấu hiệu đáng ngờ kèm bằng chứng**, từ khóa AI chú ý và **đề xuất xử lý**.
+**Mô hình bảo vệ 3 lớp:** (1) Cơ sở dữ liệu cảnh báo, (2) AI phát hiện dấu hiệu, (3) Cộng đồng báo cáo.
+
+Mỗi lần kiểm tra trả về **3 mức cảnh báo: Rủi ro thấp / Cần xác minh / Rủi ro cao**, điểm rủi ro 0–100, **danh sách dấu hiệu đáng ngờ kèm bằng chứng**, từ khóa AI chú ý và **đề xuất xử lý**.
 
 ---
 
@@ -25,16 +32,27 @@ safe-bank-ai/
 │   │   ├── data_gen.py      # Sinh dữ liệu giả lập (tin nhắn, cuộc gọi, link, giao dịch)
 │   │   ├── train.py         # Huấn luyện + kiểm thử, xuất models/metrics.json
 │   │   ├── db.py            # Lưu lịch sử vào Supabase (tùy chọn) hoặc bộ nhớ tạm
-│   │   └── speech.py        # Chuyển ghi âm thành văn bản tiếng Việt (faster-whisper)
-│   ├── tests/test_api.py    # Kiểm thử tự động (pytest)
+│   │   ├── speech.py        # Chuyển ghi âm thành văn bản tiếng Việt (Groq / PhoWhisper)
+│   │   ├── statement.py     # Đọc sao kê CSV/Excel/PDF, ảnh giao dịch → chấm rủi ro từng giao dịch
+│   │   ├── image_check.py   # Kiểm tra ảnh AI / Deepfake
+│   │   ├── bill_check.py    # Kiểm tra bill chuyển khoản giả
+│   │   ├── lookup.py        # Tra cứu SĐT, STK, tên miền, QR VietQR, mạng xã hội, email
+│   │   ├── reports.py       # Danh sách cảnh báo + báo cáo cộng đồng (SQLite / Supabase)
+│   │   └── chat.py          # Chatbot SAFE AI
+│   ├── data/scam_db_mau.json        # Danh sách cảnh báo MẪU (dữ liệu giả lập)
+│   ├── data/kien_thuc_an_toan.json  # Kho kiến thức cho SAFE AI
+│   ├── scripts/tao_file_mau.py  # Tạo sao kê, ảnh mẫu để demo
+│   ├── requirements-ai.txt  # Thư viện AI nặng, tùy chọn (torch, transformers, easyocr)
+│   ├── tests/               # Kiểm thử tự động (pytest)
 │   ├── train_colab.ipynb    # Notebook huấn luyện trên Google Colab
 │   ├── supabase.sql         # Lệnh tạo bảng trên Supabase
 │   └── requirements.txt
 ├── frontend/                # Next.js + React + Tailwind CSS
-│   └── src/app/             # Trang chủ, scam-checker, fraud-detection, trust-check, game, about
+│   └── src/app/             # Trang chủ, tra-cuu, scam-checker, fraud-detection, trust-check, image-check, safe-ai, bao-cao, game, about
 ├── screenshots/             # Ảnh chụp màn hình demo
 ├── render.yaml              # Cấu hình deploy backend lên Render
-└── chay-backend.bat / chay-frontend.bat   # Chạy nhanh trên Windows
+├── chay-backend.bat / chay-frontend.bat   # Chạy nhanh trên Windows
+└── cai-them-ai.bat      # (Tùy chọn) cài mô hình phát hiện ảnh AI + OCR
 ```
 
 ---
@@ -77,26 +95,40 @@ npm run dev
 ```bash
 cd backend
 pip install -r requirements-dev.txt
-pytest -q          # 11 bài kiểm thử: tin lừa đảo/an toàn, link, cuộc gọi, ghi âm, giao dịch, thống kê
+pytest -q          # 50 bài kiểm thử: tin nhắn, link, cuộc gọi, ghi âm, sao kê, ảnh AI, bill giả, tra cứu, QR, báo cáo, chatbot...
 ```
 
 ---
 
-## 2b. Phân tích file ghi âm cuộc gọi (Trust Check)
+## 2b. Phân tích ghi âm cuộc gọi (Trust Check)
 
 Trang **Trust Check** có 3 cách nhập:
 - **✍️ Nhập nội dung**: gõ lại lời người gọi.
 - **📁 Tải ghi âm**: chọn file ghi âm cuộc gọi (mp3, m4a, wav, ogg, aac, amr…; tối đa 25MB, 10 phút).
-- **🎙️ Ghi âm trực tiếp**: bật loa ngoài cuộc gọi (hoặc phát đoạn ghi âm) gần micro máy tính, bấm ghi âm, bấm dừng là AI phân tích.
+- **🎙️ Ghi âm trực tiếp**: bật loa ngoài cuộc gọi gần micro rồi bấm ghi âm. Trên **Chrome/Edge**, chữ hiện ngay khi đang nói (dùng nhận dạng giọng nói tiếng Việt có sẵn của trình duyệt, cần Internet). Bấm dừng là AI phân tích ngay. Trình duyệt khác thì ghi âm xong mới gửi lên máy chủ.
 
-Cách hoạt động: file ghi âm → **Whisper** (mô hình nhận dạng giọng nói mã nguồn mở của OpenAI, bản `faster-whisper` chạy trên CPU) chuyển thành văn bản tiếng Việt → mô hình Trust Check phân tích như bình thường. Kết quả hiện cả **nội dung AI nghe được theo từng mốc thời gian**. Nếu AI nghe sai vài chữ, chuyển sang tab “Nhập nội dung” (văn bản đã được điền sẵn) để sửa rồi phân tích lại.
+Kết quả hiện cả **nội dung AI nghe được theo từng mốc thời gian**. Nếu nghe sai vài chữ, chuyển sang tab “Nhập nội dung” (đã điền sẵn) để sửa rồi phân tích lại.
 
-- **Miễn phí, chạy ngay trên máy**, không cần API key, không cần cài ffmpeg.
-- **Lần đầu** phân tích ghi âm, máy cần có Internet để tự tải mô hình giọng nói (khoảng 460MB với mô hình `small`). Mất 1–3 phút, các lần sau dùng lại. **Nên chạy thử một lần trước buổi thi.**
-- Tốc độ: trên laptop thường, 1 phút ghi âm mất khoảng 15–40 giây để chuyển thành văn bản.
-- Đổi mô hình bằng biến môi trường `WHISPER_MODEL` (`tiny`, `base`, `small`, `medium`). `small` là mặc định, nghe tiếng Việt khá tốt. Máy yếu có thể dùng `base` (nhanh hơn, kém chính xác hơn). Windows: trước khi chạy backend gõ `set WHISPER_MODEL=base`.
-- Trên Render gói miễn phí (RAM 512MB), `render.yaml` đã đặt sẵn `WHISPER_MODEL=base`. Máy chủ miễn phí yếu nên phân tích ghi âm online sẽ chậm. **Khi demo phần ghi âm, nên chạy trên laptop.**
-- Trình duyệt chỉ cho dùng micro khi trang chạy ở `localhost` hoặc `https://` (Vercel là https nên dùng được).
+### Chọn bộ nhận dạng giọng nói cho file ghi âm
+
+| Cách | Độ chính xác tiếng Việt | Tốc độ (1 phút ghi âm) | Cần gì |
+|---|---|---|---|
+| **Groq Cloud – Whisper large-v3** (khuyên dùng) | Tốt nhất | 1–3 giây | Khóa API miễn phí, có Internet |
+| **PhoWhisper-small** chạy trên máy (mặc định) | Khá tốt (VinAI huấn luyện riêng cho tiếng Việt) | ~10–30 giây trên laptop | Lần đầu tải ~1GB |
+| PhoWhisper-medium chạy trên máy | Tốt hơn small | Chậm hơn 2–3 lần | Lần đầu tải ~3GB |
+
+**Bật Groq (5 phút, miễn phí):**
+1. Vào https://console.groq.com, đăng nhập bằng Google.
+2. Vào **API Keys → Create API Key**, copy khóa (bắt đầu bằng `gsk_`).
+3. Trên máy: trong thư mục `backend`, đổi tên `.env.example` thành `.env`, điền `GROQ_API_KEY=gsk_...` rồi chạy lại backend.
+4. Trên Render: Environment → thêm `GROQ_API_KEY` → Save (Render tự khởi động lại).
+5. Mở `/api/health`: dòng `speech_engine` hiện `Groq whisper-large-v3` là đã bật.
+
+> Khóa API là bí mật, **không** đưa lên GitHub (file `.env` đã nằm trong `.gitignore`). Nếu Groq lỗi hoặc hết lượt miễn phí, hệ thống tự chuyển sang chạy trên máy.
+
+**Chạy trên máy (không cần tài khoản):** mặc định dùng PhoWhisper-small. Mô hình được nạp sẵn khi backend khởi động (cửa sổ backend báo “Mô hình nhận dạng giọng nói đã sẵn sàng”). **Lần đầu cần Internet để tải mô hình, nên chạy thử một lần trước buổi thi.** Muốn chính xác hơn, ghi `WHISPER_MODEL=qbsmlabs/PhoWhisper-medium` vào `backend/.env` (chậm hơn).
+
+**Mẹo để AI nghe rõ:** ghi âm nơi yên tĩnh, nói rõ, để điện thoại gần micro. Âm thanh cuộc gọi qua loa ngoài thường bị rè nên khó nghe hơn ghi âm trực tiếp.
 
 ---
 
@@ -105,11 +137,89 @@ Cách hoạt động: file ghi âm → **Whisper** (mô hình nhận dạng gi�
 Nếu đã chạy bản trước trên máy:
 1. Tắt 2 cửa sổ backend/frontend đang chạy (Ctrl + C, hoặc đóng cửa sổ).
 2. Giải nén file zip mới, **chép đè** lên thư mục `safe-bank-ai` cũ (chọn “Replace”). Giữ nguyên các thư mục `.venv` và `node_modules` để khỏi cài lại từ đầu.
-3. Chạy lại `chay-backend.bat` (tự cài thêm thư viện mới `faster-whisper`), rồi `chay-frontend.bat`.
+3. Chạy lại `chay-backend.bat` (tự cài thêm thư viện còn thiếu), rồi `chay-frontend.bat`.
 
 Nếu dùng **Claude Code** trên máy, chỉ cần nói: *“Giải nén file SAFE_BANK_AI_source.zip mới đè lên thư mục safe-bank-ai, chạy `pip install -r requirements.txt` trong backend bằng môi trường .venv, rồi khởi động lại backend và frontend.”*
 
-Nếu đã đưa lên GitHub/Render/Vercel: chép code mới vào repository rồi commit, Render và Vercel tự deploy lại. Nếu tạo service Render thủ công thì thêm biến `WHISPER_MODEL = base`.
+Nếu đã đưa lên GitHub/Render/Vercel: chép code mới vào repository rồi commit, Render và Vercel tự deploy lại. **Không commit file `backend/.env`** (chứa khóa Groq; đã có sẵn trong `.gitignore`). Trên Render nên thêm biến `GROQ_API_KEY` (xem mục 2b) để phần ghi âm chạy nhanh và chính xác.
+
+---
+
+## 2d. Tải sao kê / ảnh chụp giao dịch (Fraud Detection)
+
+Tab **📄 Tải sao kê / ảnh giao dịch** (mặc định) nhận:
+- **Excel (.xlsx, .xls), CSV, PDF** sao kê xuất từ app hoặc internet banking. Hệ thống tự tìm các cột *Ngày giao dịch, Ghi nợ/Ghi có (hoặc Số tiền), Diễn giải/Nội dung, Người nhận*, có dấu hay không dấu, tiếng Việt hay tiếng Anh, kể cả khi phía trên có vài dòng tiêu đề của ngân hàng. PDF phải là PDF có chữ (không phải ảnh scan).
+- **Ảnh chụp màn hình** (PNG/JPG): màn hình “chuyển tiền thành công” hoặc lịch sử giao dịch trong app. Ảnh được đọc bằng **Groq vision** nếu có `GROQ_API_KEY` (khuyên dùng, đọc tiếng Việt tốt). Nếu không có khóa thì dùng **EasyOCR** chạy trên máy (cài bằng `cai-them-ai.bat`).
+
+AI tự tính từ lịch sử trong sao kê: mức chi trung bình (trung vị các giao dịch trước đó), giờ giao dịch, người nhận mới (theo số tài khoản hoặc tên trong nội dung), số giao dịch trong 24 giờ trước và nội dung chuyển khoản. Sau đó AI chấm điểm **từng giao dịch chuyển đi** và đánh dấu giao dịch đáng ngờ. Những thông tin sao kê không có (đang nghe điện thoại, thiết bị mới, tuổi tài khoản nhận...) có thể khai thêm cho giao dịch gần nhất. Bấm vào một giao dịch, chọn “Đánh giá chi tiết” để chuyển sang tab nhập tay với số liệu đã điền sẵn.
+
+**File mẫu để demo** có sẵn ngay trên trang (nút “Sao kê mẫu”), nằm trong `frontend/public/mau/`: `sao-ke-mau.xlsx/.csv/.pdf` (52 giao dịch trong 1 tháng, cuối kỳ có 3 giao dịch lừa đảo lúc nửa đêm) và `anh-giao-dich-mau.png`. Tạo lại bằng `python scripts/tao_file_mau.py` trong thư mục backend. Đây là dữ liệu giả lập.
+
+> Ảnh chụp chỉ có 1 giao dịch thì AI không biết thói quen chi tiêu của bạn. Hãy nhập thêm “Mức chuyển trung bình” để đánh giá chính xác hơn.
+
+---
+
+## 2e. Kiểm tra ảnh AI / Deepfake
+
+Trang **Ảnh AI** nhận ảnh JPG/PNG/WEBP (tối đa 15MB) và phân tích 3 lớp:
+1. **Siêu dữ liệu**: tìm dấu vân tay mà công cụ AI để lại, gồm chứng chỉ C2PA hoặc nhãn IPTC “trainedAlgorithmicMedia” (OpenAI, Google, Adobe... gắn vào ảnh AI), thông số sinh ảnh của Stable Diffusion/ComfyUI và tên Midjourney, DALL·E, Firefly, Gemini... trong EXIF/XMP. Ngược lại, thông tin máy ảnh thật (hãng, đời máy, khẩu độ, ISO) là dấu hiệu ảnh chụp thật.
+2. **Dấu vết điểm ảnh**: độ nhiễu cảm biến (ảnh AI thường mịn quá mức), các đỉnh lặp lại trong phổ Fourier (dấu vết bước phóng to ảnh của mô hình sinh ảnh), kích thước mặc định của công cụ AI, và **bản đồ ELA** làm lộ vùng bị cắt ghép/chỉnh sửa.
+3. **Mô hình học sâu** (tùy chọn, chạy `cai-them-ai.bat`): mô hình phân loại ảnh AI mã nguồn mở `Organika/sdxl-detector` (Swin Transformer, giấy phép phi thương mại cc-by-nc-3.0). Lần đầu tải khoảng 350MB. Đổi mô hình bằng biến `AI_IMAGE_MODEL`.
+
+**Giới hạn cần nói rõ khi thuyết trình:** chưa có công cụ nào phát hiện ảnh AI chính xác 100%.
+- Nghiên cứu năm 2026 so sánh 16 bộ phát hiện mã nguồn mở cho thấy bộ tốt nhất chỉ đúng khoảng 75%. Với ảnh từ Midjourney v7, Flux, Firefly đời mới, độ chính xác chỉ khoảng 18–30%.
+- Ảnh gửi qua Zalo/Facebook bị nén và mất siêu dữ liệu.
+- Không có mô hình học sâu thì kết quả chỉ tối đa ở mức “Cần xác minh”, trừ khi tìm thấy dấu vân tay AI trong file.
+- Kết quả “Rủi ro thấp” **không** chứng minh ảnh là thật. Đây là công cụ cảnh báo để người dùng cẩn trọng và xác minh qua kênh khác.
+
+Ảnh mẫu để demo: `frontend/public/mau/anh-ai-mau.png` (nút “Dùng ảnh AI mẫu”). Đây là ảnh minh họa có gắn thông số sinh ảnh kiểu Stable Diffusion.
+
+### Cài thêm thư viện AI (tùy chọn, chỉ trên laptop)
+Bấm đúp **`cai-them-ai.bat`** (sau khi đã chạy `chay-backend.bat` ít nhất một lần). Lệnh này cài `torch` (bản CPU), `transformers`, `easyocr`, khoảng 1–2GB. Sau đó chạy lại backend. **Không** cài trên Render gói miễn phí vì không đủ RAM. Trên Render, phần đọc ảnh giao dịch dùng Groq, phần kiểm tra ảnh AI dùng siêu dữ liệu và dấu vết điểm ảnh.
+
+---
+
+## 2f. Tra cứu: số điện thoại, số tài khoản, mã QR, mạng xã hội, email
+
+Trang **Tra cứu** đối chiếu 3 lớp:
+1. **Cơ sở dữ liệu cảnh báo** (`backend/data/scam_db_mau.json`). Đây là **dữ liệu MẪU, giả lập** để demo (vd số `0123456789`, tài khoản `0001112223334`, tên miền `vcb-xacthuc.xyz`). Khi triển khai thật có thể thay bằng nguồn chính thức.
+2. **AI / luật phát hiện dấu hiệu**:
+   - Số điện thoại: nhà mạng theo đầu số, số quốc tế, đầu số không hợp lệ, tổng đài 1900/1800.
+   - Số tài khoản: so **tên bạn nghĩ đang chuyển** với **tên app ngân hàng hiển thị**. Ví dụ “Công an quận” mà tên chủ tài khoản là cá nhân → Rủi ro cao.
+   - **Mã QR**: giải mã chuẩn VietQR/EMVCo, ra ngân hàng, số tài khoản, số tiền, nội dung, tên người nhận; kiểm tra mã CRC (QR bị sửa), số tiền lớn cài sẵn, nội dung đáng ngờ (“nộp phí xác minh”), QR dẫn tới web. Mẫu: `qr-hop-le-mau.png`, `qr-dang-ngo-mau.png`, `qr-link-gia-mau.png`.
+   - Tên miền: tuổi tên miền qua RDAP (dưới 90 ngày là đáng ngờ), tên miền nhái ngân hàng.
+   - Mạng xã hội: trang tự xưng “hỗ trợ ngân hàng”, “lấy lại tiền bị lừa”, nhóm đầu tư.
+   - Email: gửi từ Gmail/Yahoo nhưng xưng là ngân hàng, link trong email, nội dung (dùng bộ phân tích tin nhắn). Lời mời đầu tư cũng dán vào trang Tin nhắn.
+3. **Cộng đồng báo cáo** (trang **Báo cáo**): 1–2 báo cáo → “Cần xác minh”, từ 3 báo cáo → “Rủi ro cao”. Báo cáo chưa xác minh không bao giờ được coi là bằng chứng chắc chắn. Lưu vào SQLite (`backend/data/reports.db`) hoặc bảng `scam_reports` trên Supabase (chạy lại `supabase.sql`).
+
+> Render gói miễn phí xóa ổ đĩa khi khởi động lại, nên báo cáo lưu SQLite sẽ mất. Muốn giữ lâu dài hãy bật Supabase (Bước 4 mục 3).
+
+## 2g. Kiểm tra ảnh hóa đơn chuyển khoản (bill giả)
+
+Trang **Ảnh & hóa đơn → Ảnh hóa đơn chuyển khoản**. Hệ thống kiểm tra:
+- Dấu vết chỉnh sửa: phần mềm Photoshop/PicsArt/Canva trong siêu dữ liệu, bản đồ ELA, dấu vân tay ảnh AI.
+- Nội dung (cần `GROQ_API_KEY` hoặc EasyOCR): **số tiền bằng chữ có khớp bằng số**, mã giao dịch đúng định dạng, thời gian không ở tương lai, trạng thái “thành công”, font/căn lề bất thường.
+
+Kết quả **chỉ mang tính cảnh báo**. Cách chắc chắn duy nhất: **mở app ngân hàng của mình xem số dư / lịch sử tiền vào**. Mẫu: `bill-gia-mau.jpg` (đã sửa số tiền bằng Photoshop, chữ “Hai triệu năm trăm nghìn” nhưng số là 25.000.000) và `anh-giao-dich-mau.png` (bill hợp lệ). Không có Groq/OCR thì bill giả mẫu chỉ ra “Cần xác minh” (phát hiện Photoshop); có Groq sẽ lên “Rủi ro cao” vì số tiền chữ ≠ số.
+
+Ảnh tải lên trang **Giao dịch** cũng được kiểm tra bill giả tự động.
+
+## 2h. Chatbot SAFE AI – Trợ lý an toàn giao dịch
+
+Trang **SAFE AI** (và nút “Hỏi SAFE AI” ở góc màn hình). Người dùng kể tình huống, SAFE AI:
+- Tự gọi công cụ tra cứu khi thấy số điện thoại, số tài khoản, email, đường link trong câu hỏi; phân tích nội dung như tin nhắn/cuộc gọi.
+- Trả lời theo 3 mức cảnh báo, kèm lý do và các bước xử lý; có câu hỏi gợi ý.
+- Có `GROQ_API_KEY`: dùng mô hình ngôn ngữ trên Groq (thử lần lượt `openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, `qwen/qwen3-32b`; đổi bằng biến `GROQ_CHAT_MODEL`). Không có khóa: trả lời bằng luật + kho kiến thức `kien_thuc_an_toan.json` (14 chủ đề).
+
+Nguyên tắc an toàn được cài cứng: SAFE AI **không bao giờ yêu cầu OTP, mật khẩu, số thẻ**; nếu người dùng lỡ gõ, hệ thống **tự che** trước khi phân tích hoặc gửi lên Groq. SAFE AI **không khẳng định một người hay tài khoản là lừa đảo** khi chưa có trong danh sách đã xác minh, chỉ nói “có dấu hiệu đáng ngờ / đã bị phản ánh / chưa có dữ liệu”.
+
+### Biến môi trường Groq (tùy chọn)
+| Biến | Mặc định | Dùng cho |
+|---|---|---|
+| `GROQ_API_KEY` | (trống) | Bật Groq cho ghi âm, đọc ảnh, chatbot |
+| `GROQ_MODEL` | `whisper-large-v3` | Ghi âm |
+| `GROQ_VISION_MODEL` | `qwen/qwen3.8-27b` | Đọc ảnh giao dịch / bill (đổi nếu Groq ngừng mô hình này) |
+| `GROQ_CHAT_MODEL` | (danh sách ở trên) | Chatbot |
 
 ---
 
@@ -168,7 +278,7 @@ Không có Supabase web vẫn chạy bình thường (lịch sử lưu tạm tro
 Người dùng nhập dữ liệu
    → Chuẩn hóa (chữ thường, bỏ dấu tiếng Việt để bắt cả tin “không dấu”), tách link
    → Mô hình ML dự đoán xác suất lừa đảo  +  Bộ luật phát hiện 13 nhóm dấu hiệu (giải thích được)
-   → Điểm rủi ro 0–100 → Thấp (<35) / Trung bình (35–64) / Cao (≥65)
+   → Điểm rủi ro 0–100 → Rủi ro thấp (<35) / Cần xác minh (35–64) / Rủi ro cao (≥65)
    → Danh sách dấu hiệu + bằng chứng + từ khóa AI chú ý + đề xuất xử lý
 ```
 
@@ -206,7 +316,18 @@ Mở `backend/train_colab.ipynb` trên https://colab.research.google.com, làm t
 | POST | `/api/scam-check` | `{"text": "...", "url": "..."}` |
 | POST | `/api/trust-check` | `{"transcript": "...", "caller": "0912..."}` |
 | POST | `/api/trust-check/audio` | form-data: `file` (mp3, m4a, wav, ogg, webm, aac, amr…, tối đa 25MB / 10 phút), `caller` (tùy chọn) |
+| POST | `/api/statement-check` | form-data: `file` (CSV, Excel, PDF, PNG/JPG), tùy chọn `avg_amount`, `recipient_age_days`, `new_recipient`, `new_device`, `on_call`, `location_change` |
+| POST | `/api/image-check` | form-data: `file` (JPG, PNG, WEBP) |
 | POST | `/api/fraud-check` | `{"amount", "avg_amount", "hour", "new_recipient", "recipient_age_days", "tx_last_24h", "new_device", "location_change", "on_call", "note"}` |
+| POST | `/api/bill-check` | form-data: `file` (ảnh bill) |
+| POST | `/api/check/phone` | `{"phone": "..."}` |
+| POST | `/api/check/account` | `{"account", "bank", "expected_name", "shown_name"}` |
+| POST | `/api/check/qr` | form-data: `file` (ảnh QR) hoặc `text`, tùy chọn `expected_name` |
+| POST | `/api/check/social` | `{"link": "..."}` |
+| POST | `/api/check/email` | `{"sender", "subject", "body"}` |
+| POST | `/api/reports` | `{"type", "value", "category", "description"}` |
+| GET | `/api/reports/stats` | Số liệu báo cáo (đã che bớt) |
+| POST | `/api/chat` | `{"message": "...", "history": [{"role", "content"}]}` |
 | GET | `/api/metrics` | Kết quả kiểm thử mô hình |
 | GET | `/api/stats` | Thống kê lượt kiểm tra |
 | GET | `/api/health` | Kiểm tra server |
@@ -214,12 +335,17 @@ Mở `backend/train_colab.ipynb` trên https://colab.research.google.com, làm t
 ---
 
 ## 6. Gợi ý kịch bản demo (3–5 phút)
-1. **Trang chủ** – giới thiệu vấn đề và 4 chức năng.
-2. **AI Scam Checker** – bấm ví dụ “Tin giả mạo ngân hàng” → Rủi ro Cao, chỉ ra link .xyz, đe dọa khóa tài khoản. Sau đó bấm “Tin OTP thật” → Rủi ro Thấp, nhận ra lời nhắc bảo mật.
+1. **Trang chủ** – giới thiệu vấn đề, lưới “Bạn muốn kiểm tra điều gì?” và mô hình 3 lớp.
+2. **AI Scam Checker** – bấm ví dụ “Tin giả mạo ngân hàng” → Rủi ro cao, chỉ ra link .xyz, đe dọa khóa tài khoản. Sau đó bấm “Tin OTP thật” → Rủi ro thấp, nhận ra lời nhắc bảo mật.
 3. **Trust Check** – “Giả danh công an” → cảnh báo giả danh, yêu cầu giữ bí mật, số di động cá nhân. Sau đó chuyển sang tab **Tải ghi âm**, tải một đoạn ghi âm cuộc gọi giả lập (nhóm tự đóng vai và thu âm bằng điện thoại) để thấy AI nghe và phân tích.
-4. **Fraud Detection** – so sánh “Giao dịch thường ngày” (Thấp) với “Bị lừa chuyển tài khoản an toàn” (Cao).
-5. **Anti-Scam Game** – mời ban giám khảo chơi 2–3 câu.
-6. **Cách hoạt động** – bảng kết quả kiểm thử, công nghệ, cách tính điểm.
+4. **Fraud Detection** – bấm “Sao kê mẫu (Excel)” → Phân tích: 52 giao dịch, AI đánh dấu đỏ 3 giao dịch chuyển tiền lúc nửa đêm vào “tài khoản tạm giữ/an toàn”, các khoản cà phê, Grab là Rủi ro thấp. Thử thêm “Ảnh chụp giao dịch mẫu”.
+5. **Kiểm tra ảnh AI** – “Dùng ảnh AI mẫu” → phát hiện thông số sinh ảnh Stable Diffusion; giải thích bản đồ ELA và giới hạn của công nghệ.
+6. **Tra cứu** – tab Mã QR, bấm “QR nộp phí xác minh” → Rủi ro cao (tài khoản trong danh sách mẫu, nội dung thúc giục). Tab Số tài khoản, bấm “Công an nhưng tên cá nhân” → Rủi ro cao.
+7. **Ảnh & hóa đơn → Ảnh hóa đơn** – “Bill giả mẫu” → phát hiện Photoshop, nhấn mạnh cách xác minh bằng số dư.
+8. **SAFE AI** – bấm câu gợi ý “Kiểm tra số 0123456789”, sau đó gõ “nó bảo đọc mã OTP 123456” → SAFE AI tự che OTP, cảnh báo Rủi ro cao.
+9. **Báo cáo** – gửi 1 báo cáo, quay lại Tra cứu thấy lớp “Cộng đồng” tăng.
+10. **Anti-Scam Game** – mời ban giám khảo chơi 2–3 câu.
+11. **Cách hoạt động** – bảng kết quả kiểm thử, công nghệ, cách tính điểm.
 
 ---
 

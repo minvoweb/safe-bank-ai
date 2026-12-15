@@ -4,6 +4,24 @@ import PageHeader, { EmptyResult, ErrorBox, Spinner } from "@/components/PageHea
 import RiskResultView from "@/components/RiskResult";
 import { postForm, postJSON, type AudioResult, type RiskResult } from "@/lib/api";
 
+type SpeechRecResult = { isFinal: boolean; 0: { transcript: string } };
+type SpeechRec = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start: () => void;
+  stop: () => void;
+  onresult: ((ev: { resultIndex: number; results: ArrayLike<SpeechRecResult> }) => void) | null;
+  onerror: ((ev: { error: string }) => void) | null;
+  onend: (() => void) | null;
+};
+declare global {
+  interface Window {
+    SpeechRecognition?: new () => SpeechRec;
+    webkitSpeechRecognition?: new () => SpeechRec;
+  }
+}
+
 const SAMPLES = [
   {
     label: "Giả danh nhân viên NH",
@@ -38,9 +56,15 @@ export default function TrustCheckPage() {
   const [recording, setRecording] = useState(false);
   const [recSec, setRecSec] = useState(0);
   const recRef = useRef<MediaRecorder | null>(null);
+  const srRef = useRef<SpeechRec | null>(null);
+  const finalRef = useRef("");
+  const [live, setLive] = useState("");
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  useEffect(() => () => { if (timerRef.current) clearInterval(timerRef.current); }, []);
+  useEffect(() => () => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    if (srRef.current) { srRef.current.onend = null; srRef.current.stop(); }
+  }, []);
 
   async function run(job: () => Promise<RiskResult | AudioResult>) {
     setErr("");
@@ -75,8 +99,52 @@ export default function TrustCheckPage() {
     await run(() => postJSON<RiskResult>("/api/trust-check", { transcript: text, caller: caller || null }));
   }
 
+  function analyzeText(t: string) {
+    setText(t);
+    if (t.trim().length < 3) {
+      setErr("Chưa nghe được lời nói nào. Hãy nói gần micro hơn và thử lại.");
+      return;
+    }
+    run(() => postJSON<RiskResult>("/api/trust-check", { transcript: t, caller: caller || null }));
+  }
+
   async function startRec() {
     setErr("");
+    setLive("");
+    finalRef.current = "";
+    // Ưu tiên nhận dạng trực tiếp của trình duyệt (Chrome/Edge): hiện chữ ngay khi đang nói
+    const SR = typeof window !== "undefined" ? (window.SpeechRecognition || window.webkitSpeechRecognition) : undefined;
+    if (SR) {
+      const sr = new SR();
+      sr.lang = "vi-VN";
+      sr.continuous = true;
+      sr.interimResults = true;
+      sr.onresult = (ev) => {
+        let interim = "";
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          const r = ev.results[i];
+          if (r.isFinal) finalRef.current += r[0].transcript.trim() + " ";
+          else interim += r[0].transcript;
+        }
+        setLive((finalRef.current + interim).trim());
+      };
+      sr.onerror = (ev) => {
+        if (ev.error === "not-allowed") setErr("Trình duyệt chưa được phép dùng micro. Bấm biểu tượng ổ khóa trên thanh địa chỉ để cho phép.");
+        else if (ev.error === "network") setErr("Nhận dạng trực tiếp cần Internet. Hãy dùng tab Tải ghi âm nếu đang offline.");
+      };
+      sr.onend = () => {
+        // Chrome tự dừng khi im lặng lâu; nếu người dùng chưa bấm dừng thì nghe tiếp
+        if (srRef.current === sr) {
+          try { sr.start(); } catch { /* bỏ qua */ }
+        }
+      };
+      srRef.current = sr;
+      sr.start();
+      setRecording(true);
+      setRecSec(0);
+      timerRef.current = setInterval(() => setRecSec((x) => x + 1), 1000);
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const rec = new MediaRecorder(stream);
@@ -98,6 +166,17 @@ export default function TrustCheckPage() {
   }
 
   function stopRec() {
+    const sr = srRef.current;
+    if (sr) {
+      srRef.current = null;
+      sr.onend = null;
+      sr.stop();
+      setRecording(false);
+      if (timerRef.current) clearInterval(timerRef.current);
+      // chờ một nhịp để nhận nốt câu cuối
+      setTimeout(() => analyzeText(finalRef.current.trim() || live), 600);
+      return;
+    }
     recRef.current?.stop();
     setRecording(false);
     if (timerRef.current) clearInterval(timerRef.current);
@@ -185,13 +264,18 @@ export default function TrustCheckPage() {
                   <span className="font-mono text-lg font-bold text-red-700">
                     {String(Math.floor(recSec / 60)).padStart(2, "0")}:{String(recSec % 60).padStart(2, "0")}
                   </span>
+                  {live && (
+                    <p className="max-h-32 w-full overflow-y-auto rounded-xl bg-white p-3 text-left text-sm text-slate-800 shadow-inner">{live}</p>
+                  )}
                   <button type="button" className="btn bg-red-600 text-white hover:bg-red-700" onClick={stopRec}>
                     ⏹ Dừng và phân tích
                   </button>
                 </>
               ) : (
                 <>
-                  <p className="text-sm text-slate-600">Bật loa ngoài cuộc gọi (hoặc phát lại đoạn ghi âm) gần micro máy tính, rồi bấm ghi âm.</p>
+                  <p className="text-sm text-slate-600">
+                    Bật loa ngoài cuộc gọi (hoặc phát lại đoạn ghi âm) gần micro máy tính, rồi bấm ghi âm. Trên Chrome/Edge, chữ sẽ hiện ngay khi đang nói.
+                  </p>
                   <button type="button" className="btn-primary" onClick={startRec} disabled={loading}>
                     🎙️ Bắt đầu ghi âm
                   </button>
@@ -202,7 +286,7 @@ export default function TrustCheckPage() {
           {err && <ErrorBox msg={err} />}
           {loading && mode !== "text" && (
             <p className="rounded-xl bg-brand-50 p-3 text-sm text-brand-700">
-              Đang chuyển giọng nói thành văn bản... Lần đầu có thể mất 1–3 phút để tải mô hình nhận dạng giọng nói.
+              Đang chuyển giọng nói thành văn bản... Nếu là lần đầu chạy trên máy, có thể phải chờ tải mô hình nhận dạng giọng nói (vài phút).
             </p>
           )}
           {mode !== "mic" && (
@@ -240,7 +324,7 @@ export default function TrustCheckPage() {
                         : audio.transcript}
                     </div>
                     <p className="mt-2 text-xs text-slate-500">
-                      Ghi âm dài {audio.audio_duration}s · chuyển thành văn bản trong {audio.transcribe_seconds}s (Whisper “{audio.whisper_model}”).
+                      Ghi âm dài {audio.audio_duration}s · chuyển thành văn bản trong {audio.transcribe_seconds}s (mô hình {audio.whisper_model}).
                       Nếu AI nghe sai, chuyển sang tab “Nhập nội dung” để sửa rồi phân tích lại.
                     </p>
                   </div>
