@@ -21,8 +21,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="vi" className={`${font.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col font-sans">
         <Nav />
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">{children}</main>
-        <footer className="border-t border-slate-200 bg-white py-6 text-center text-sm text-slate-500">
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-8 sm:px-6">{children}</main>
+        <footer className="border-t border-slate-200 bg-white pb-24 pt-6 text-center text-sm text-slate-500">
           SAFE BANK AI · Sản phẩm demo phục vụ cuộc thi · Mô hình huấn luyện trên dữ liệu giả lập, không thay thế cảnh báo
           chính thức của ngân hàng.
         </footer>

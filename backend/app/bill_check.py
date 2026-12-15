@@ -83,9 +83,26 @@ def find_amount_in_words(text: str) -> str | None:
     return m.group(1) if m and any(s in m.group(1) for s in SCALES) else None
 
 
+# Mô hình đọc ảnh hay coi "nội dung chuyển khoản viết không dấu" là bất thường, trong khi app ngân hàng
+# VN luôn ghi nội dung không dấu → bỏ các nhận xét kiểu này để không chấm nhầm bill thật.
+_STYLE_RE = re.compile(r"khong dau|dau tieng viet|dau thanh|thieu dau|khong co dau|bo dau|diacritic|unaccent|accent|viet hoa|chu in hoa|uppercase")
+
+
+def _drop_style_issues(info: dict) -> dict:
+    if not info:
+        return info
+    out = dict(info)
+    for k in ("text_issues", "layout_issues", "visual_anomalies"):
+        v = out.get(k)
+        if isinstance(v, list):
+            out[k] = [x for x in v if not (isinstance(x, str) and _STYLE_RE.search(normalize_text(x)))]
+    return out
+
+
 def check_bill(raw: bytes, tx: dict | None, info: dict) -> dict:
     """info: amount_in_words, transaction_id, status, visual_anomalies, text (từ Groq vision hoặc OCR)."""
     img = image_check.analyze_image(raw, use_vision=False)  # nội dung ảnh đã được Groq vision đọc ở bước trước
+    info = _drop_style_issues(info)
     signals: list[dict] = []
     safe: list[str] = []
     s = 0.0
@@ -160,8 +177,9 @@ def check_bill(raw: bytes, tx: dict | None, info: dict) -> dict:
         s += 0.4
         signals.append({"message": "Số tiền hiển thị ở các vị trí trên bill không giống nhau.", "evidence": ""})
 
-    # Bill KHÔNG BAO GIỜ chứng minh được tiền đã vào tài khoản → tối thiểu "Cần xác minh"
-    score = float(min(1.0, max(s, 0.3)))
+    # Bill KHÔNG BAO GIỜ chứng minh được tiền đã vào tài khoản. Không có dấu hiệu thì điểm thấp,
+    # nhưng luôn kèm lời nhắc "Cần xác minh trong app ngân hàng" (hiển thị riêng, không cộng vào điểm).
+    score = float(min(1.0, s))
     lv, code = level_of(score)
     criteria = _criteria(img, tx, info, words, signals)
     questions = [
@@ -179,6 +197,8 @@ def check_bill(raw: bytes, tx: dict | None, info: dict) -> dict:
         "criteria": criteria, "questions": questions,
         "image": {"metadata": img["metadata"], "metrics": img["metrics"], "ela_image": img["ela_image"]},
         "how_to_verify": HOW_TO_VERIFY,
+        "must_verify": "Cần xác minh trong app ngân hàng: bill chỉ là ảnh, không chứng minh tiền đã về. "
+                       "Hãy mở app ngân hàng của chính bạn và xem số dư / lịch sử giao dịch trước khi giao hàng hoặc trả lại tiền.",
         "note": "Điểm rủi ro minh họa, không phải xác suất ảnh giả. Bill giả làm tinh vi có thể không để lại dấu vết; bill thật cũng có thể bị đánh giá nhầm.",
     }
 

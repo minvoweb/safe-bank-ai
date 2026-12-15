@@ -1,4 +1,5 @@
 "use client";
+import OtpNotice from "@/components/OtpNotice";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -147,6 +148,7 @@ export default function LookupTabs() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <form onSubmit={submit} className="card space-y-4 p-6">
+          <OtpNotice />
           {tab === "phone" && (
             <>
               <label className="block text-sm font-semibold text-slate-700">Số điện thoại cần kiểm tra

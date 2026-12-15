@@ -10,7 +10,13 @@
   --color-navy: #0b1b3f;
 }
 
+/* Chữ lớn hơn mặc định một chút cho người lớn tuổi (mọi kích thước rem đều to theo) */
+html {
+  font-size: 17px;
+}
+
 body {
+  line-height: 1.6;
   background: #f5f8fc;
   color: #0f172a;
 }

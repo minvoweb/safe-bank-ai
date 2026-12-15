@@ -109,11 +109,12 @@ export default function AboutPage() {
         <div className="card p-6">
           <h2 className="text-lg font-bold text-navy">Cách tính điểm rủi ro</h2>
           <ul className="mt-4 space-y-3 text-sm text-slate-600">
-            <li><b className="text-navy">Tin nhắn / cuộc gọi:</b> 55% xác suất từ mô hình NLP + 45% điểm từ hơn 25 nhóm dấu hiệu (OTP, đe dọa, giả danh, giữ bí mật, cài app lạ, tống tiền, thuê tài khoản...). Khi nhiều dấu hiệu ghép thành một kịch bản lừa đảo đã biết (ví dụ giả công an + yêu cầu chuyển tiền) thì điểm không thấp hơn mức sàn của kịch bản đó.</li>
+            <li><b className="text-navy">Tin nhắn / cuộc gọi:</b> bộ luật nhận diện dấu hiệu (giả danh, đòi OTP, đòi chuyển tiền, thúc ép…) + phân tích ý đồ theo 20 kịch bản lừa đảo đã được cảnh báo + mô hình học máy (nguồn phụ). Kết quả đổ vào bảng tiêu chí có trọng số công khai.</li>
             <li><b className="text-navy">Đường link:</b> Random Forest trên 12 đặc trưng (đuôi tên miền, IP, link rút gọn, tên miền nhái, HTTPS...).</li>
             <li><b className="text-navy">Giao dịch:</b> 85% xác suất từ Random Forest + 15% nếu Isolation Forest phát hiện bất thường.</li>
-            <li><b className="text-navy">Phân mức:</b> 0–24 Rủi ro thấp, 25–49 Rủi ro trung bình, 50–74 Rủi ro cao, 75–100 Rủi ro rất cao (R = Σ trọng số × mức độ S/4). Cảnh báo khẩn cấp khi có yêu cầu OTP/mật khẩu hoặc link phishing đã xác minh.</li>
-            <li><b className="text-navy">Ảnh & hóa đơn:</b> ảnh không có nguồn gốc xác thực luôn ở mức tối thiểu “Cần xác minh”. Bill chấm theo 10 tiêu chí R01–R10; bill không bao giờ chứng minh tiền đã về, phải xem trong ứng dụng ngân hàng.</li>
+            <li><b className="text-navy">Phân mức:</b> 0–24 Rủi ro thấp, 25–49 Rủi ro trung bình, 50–74 Rủi ro cao, 75–100 Rủi ro rất cao (R = Σ trọng số × mức độ S/4). Cảnh báo khẩn cấp khi có yêu cầu OTP/mật khẩu/cài ứng dụng, giả danh công an đòi tiền hoặc link phishing đã xác minh.</li>
+            <li><b className="text-navy">Sàn cảnh báo (nhóm bổ sung ngoài đặc tả):</b> với tín hiệu cứng, điểm không thấp hơn một mức sàn dù công thức cho điểm thấp hơn: cảnh báo khẩn cấp hoặc trùng danh sách cảnh báo → tối thiểu 75; khớp trọn kịch bản lừa đảo kèm yêu cầu chuyển tiền → tối thiểu 60. Kết quả luôn hiện cả điểm theo công thức lẫn điểm sau sàn.</li>
+            <li><b className="text-navy">Ảnh & hóa đơn:</b> Bill chấm theo 10 điểm kiểm tra (chỉnh sửa ảnh, số tiền bằng chữ, mã giao dịch, thời gian…). Bill không có dấu hiệu bất thường được xếp “Rủi ro thấp” nhưng luôn kèm lời nhắc: bill không chứng minh tiền đã về, phải xem trong ứng dụng ngân hàng.</li>
             <li><b className="text-navy">Knowledge Base:</b> tài liệu trong thư mục knowledge/ được tự chia đoạn, tự phân loại theo công cụ (cuộc gọi, tin nhắn, ảnh, link…) và hiện ở mục “Kiến thức liên quan”.</li>
           </ul>
         </div>

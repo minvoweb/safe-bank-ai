@@ -1,4 +1,5 @@
 "use client";
+import OtpNotice from "@/components/OtpNotice";
 import { useEffect, useRef, useState } from "react";
 import PageHeader, { EmptyResult, ErrorBox, Spinner } from "@/components/PageHeader";
 import RiskResultView from "@/components/RiskResult";
@@ -222,6 +223,7 @@ export default function TrustCheckPage() {
                   maxLength={8000}
                 />
               </label>
+              <OtpNotice />
               <ImageDrop ocr label="Hoặc dán / tải ảnh chụp màn hình (tin nhắn Zalo, lịch sử cuộc gọi, phụ đề...)"
                 onText={(t) => analyzeText(t)} />
               <div>

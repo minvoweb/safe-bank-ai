@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import PageHeader, { EmptyResult, ErrorBox, Spinner } from "@/components/PageHeader";
+import OtpNotice from "@/components/OtpNotice";
 import ImageDrop from "@/components/ImageDrop";
 import RiskResultView, { RiskBadge } from "@/components/RiskResult";
 import { postJSON, type RiskResult } from "@/lib/api";
@@ -51,7 +52,7 @@ export default function ScamCheckerPage() {
       <PageHeader
         tag="Chức năng 1"
         title="AI Scam Checker"
-        desc="Dán tin nhắn SMS, Zalo, Messenger, đường link hoặc ảnh chụp màn hình. Hệ thống phân tích theo kịch bản như với cuộc gọi: ai nhắn, yêu cầu gì, hứa gì, có thúc ép không, đối chiếu thư viện 20 kịch bản lừa đảo, rồi Risk Engine chấm điểm 0–100 theo trọng số công khai."
+        desc="Dán tin nhắn SMS, Zalo, Messenger hoặc ảnh chụp màn hình vào ô bên dưới rồi bấm Kiểm tra. Hệ thống cho biết tin nhắn có giống các kiểu lừa đảo đã biết không và bạn nên làm gì tiếp theo."
       />
       <div className="grid gap-6 lg:grid-cols-2">
         <form onSubmit={submit} className="card space-y-4 p-6">
@@ -65,6 +66,7 @@ export default function ScamCheckerPage() {
               maxLength={5000}
             />
           </label>
+          <OtpNotice />
           <ImageDrop ocr label="Hoặc dán (Ctrl+V) / kéo thả / tải ảnh chụp tin nhắn"
             hint="Chụp màn hình tin nhắn, sao chép ảnh rồi nhấn Ctrl+V ở trang này: hệ thống đọc chữ và phân tích luôn."
             onText={(t) => { setText(t); setUrl(""); submit(undefined, t); }} />

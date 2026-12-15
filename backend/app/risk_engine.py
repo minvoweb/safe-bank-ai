@@ -179,12 +179,14 @@ class Risk:
             srcs = {e["source"] for e in pos}
             n_comm = sum(1 for e in pos if e["tier"] == "community")
             lvl = best
-            if best <= 2 and len(srcs) >= 2:
-                lvl = 3 if best == 2 else 2
+            # Chỉ nâng khi có NHIỀU NGUỒN ĐỘC LẬP thật (phản ánh cộng đồng). Nhiều bộ phát hiện AI cùng đọc
+            # một đoạn văn bản không phải là nhiều nguồn → vẫn "Thấp".
+            if best == 2 and len(srcs) >= 2:
+                lvl = 3
             if best == 2 and n_comm < 2:
                 lvl = 1
             why = {4: "Có xác nhận từ nguồn chính thức / chuyên môn.", 3: "Dựa trên dữ liệu kiểm chứng được hoặc nhiều nguồn độc lập.",
-                   2: "Nhiều phản ánh / dấu hiệu nhưng chưa được xác minh.", 1: "Chủ yếu là một phản ánh đơn lẻ hoặc AI suy luận từ nội dung."}[lvl]
+                   2: "Có nhiều phản ánh nhưng chưa được xác minh.", 1: "Chủ yếu do AI suy luận từ nội dung bạn cung cấp (hoặc một phản ánh đơn lẻ), chưa có nguồn xác minh."}[lvl]
         else:
             known = sum(1 for r in self.rows.values() if r["s"] is not None)
             tech = any(TIERS[e["tier"]][0] >= 3 for e in self.evidence)

@@ -39,7 +39,6 @@ function CheckTable({ title, rows }: { title: string; rows: Check[] }) {
         <table className="w-full text-sm"><tbody>
           {rows.map((c) => (
             <tr key={c.code} className="border-b border-slate-100 last:border-0 align-top">
-              <td className="w-10 px-3 py-2 font-mono text-xs text-slate-500">{c.code}</td>
               <td className="px-2 py-2"><p className="font-medium text-slate-800">{c.name}</p><p className="text-xs text-slate-500">{c.detail}</p></td>
               <td className="px-3 py-2 text-right"><span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ${CHECK_STYLE[c.status] ?? "bg-slate-100"}`}>{c.status}</span></td>
             </tr>
@@ -95,7 +94,9 @@ export default function ImageCheck() {
   }
 
   function switchMode(m: "ai" | "bill") {
+    if (m === mode) return;
     setMode(m);
+    setFile(null); // đổi chế độ thì bỏ ảnh và kết quả cũ, tránh hiểu nhầm kết quả của chế độ trước
     setResult(null);
     setBill(null);
     setErr("");
@@ -195,6 +196,11 @@ export default function ImageCheck() {
             <RiskResultView
               result={{ ...bill, advice: bill.how_to_verify }}
               titles={{ low: "Chưa thấy dấu hiệu bill giả", medium: "Có dấu hiệu cần xác minh", high: "Nhiều dấu hiệu bill giả / chỉnh sửa" }}
+              plain={{
+                low: "Chưa thấy dấu hiệu bill bị sửa. Nhưng ảnh bill KHÔNG chứng minh tiền đã về: hãy mở app ngân hàng của bạn kiểm tra số dư trước khi giao hàng.",
+                medium: "Bill có điểm cần kiểm tra. Chưa giao hàng, chưa trả lại tiền cho tới khi thấy tiền vào trong app ngân hàng của chính bạn.",
+                high: "Bill có nhiều dấu hiệu bị sửa / làm giả. Không giao hàng, không chuyển lại tiền. Kiểm tra trong app ngân hàng của bạn.",
+              }}
               extra={
                 <>
                   <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
@@ -210,14 +216,13 @@ export default function ImageCheck() {
                     ))}
                   </div>
                   <div>
-                    <h3 className="mb-2 text-sm font-bold text-slate-900">Bảng 10 tiêu chí kiểm tra hóa đơn</h3>
+                    <h3 className="mb-2 text-sm font-bold text-slate-900">10 điểm kiểm tra trên hóa đơn</h3>
                     <div className="overflow-hidden rounded-xl border border-slate-200">
                       <table className="w-full text-sm">
                         <tbody>
                           {bill.criteria.map((c) => (
                             <tr key={c.code} className="border-b border-slate-100 last:border-0">
-                              <td className="w-12 px-3 py-2 font-mono text-xs text-slate-500">{c.code}</td>
-                              <td className="px-2 py-2 font-medium text-slate-800">{c.name}</td>
+                              <td className="px-3 py-2 font-medium text-slate-800">{c.name}</td>
                               <td className="px-2 py-2"><span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[c.status] ?? "bg-slate-100"}`}>{c.status}</span></td>
                               <td className="px-3 py-2 text-xs text-slate-500">{c.note}</td>
                             </tr>

@@ -51,8 +51,9 @@ QUY TẮC BẮT BUỘC:
   **Bằng chứng:** <trích đúng cụm từ / hành động quan sát được; không lặp lại dữ liệu nhạy cảm>
   **Việc nên làm:** <bước an toàn cụ thể>
   **Xác minh:** <kênh chính thức độc lập>
-  **Báo cáo:** <ngân hàng, nền tảng, 156/5656, Công an – khi phù hợp>
+  **Báo cáo:** <ngân hàng, nền tảng, 156/5656, Công an – khi phù hợp; chỉ dùng số trong DANH_BA_CHINH_THUC>
   **Độ chắc chắn:** <thấp/vừa/cao> – <lý do ngắn, thông tin còn thiếu>
+- Mục **Đánh giá** PHẢI dùng ĐÚNG "level" và điểm (score × 100) trong danh_gia_tinh_huong – đó là kết quả của chính công cụ kiểm tra trên website; không tự nâng/hạ mức. Nếu có "scenario_label" thì gọi tên kịch bản đúng như vậy.
 - KHẨN CẤP (giao dịch đang diễn ra, đã chuyển tiền, đã đọc OTP, máy bị điều khiển, bị đe dọa): đưa các bước xử lý NGAY ở đầu câu trả lời, phân tích sau.
 - Câu hỏi kiến thức chung thì trả lời ngắn gọn, không cần mẫu trên.
 - Không cần ghi danh sách nguồn: giao diện tự hiện tài liệu KIẾN THỨC đã dùng.
@@ -60,6 +61,18 @@ QUY TẮC BẮT BUỘC:
 - Gợi ý dùng công cụ phù hợp trên website khi hữu ích: Tra cứu (SĐT, số tài khoản, mã QR, mạng xã hội, email), AI Scam Checker (tin nhắn, link), Trust Check (cuộc gọi, ghi âm), Fraud Detection (sao kê, bill), Ảnh AI, Báo cáo lừa đảo.
 - Không tư vấn đầu tư, pháp lý chuyên sâu; với vấn đề nghiêm trọng, khuyên liên hệ ngân hàng và cơ quan công an.
 - Trả lời tối đa khoảng 250 từ."""
+
+# Số điện thoại / kênh chính thức (có nguồn) – chatbot chỉ được dùng các số này
+HOTLINES = [
+    {"so": "113", "dung_khi": "Khẩn cấp: đang bị đe dọa, cần công an can thiệp ngay", "nguon": "Số khẩn cấp quốc gia – Cảnh sát phản ứng nhanh"},
+    {"so": "156", "dung_khi": "Phản ánh cuộc gọi rác, cuộc gọi lừa đảo", "nguon": "Đầu số do Bộ TT&TT công bố, hoạt động từ 01/11/2022"},
+    {"so": "5656", "dung_khi": "Nhắn tin phản ánh tin nhắn / cuộc gọi rác, lừa đảo", "nguon": "Đầu số do Bộ TT&TT (Cục An toàn thông tin) vận hành"},
+    {"so": "Tổng đài in sau thẻ / trên website ngân hàng", "dung_khi": "Khóa thẻ, tra soát, báo mất tiền", "nguon": "Ngân hàng của bạn"},
+]
+HOTLINE_TEXT = ("gọi ngay tổng đài ngân hàng (số in sau thẻ) để khóa thẻ / tra soát; phản ánh cuộc gọi lừa đảo qua 156, "
+                "tin nhắn lừa đảo qua 5656 (đầu số của Bộ TT&TT); khẩn cấp gọi Công an 113; hoặc bấm “Báo cáo lừa đảo” trên SAFE BANK AI.")
+
+CALL_RE = re.compile(r"cuoc goi|goi dien|goi cho (toi|em|minh|anh|chi)|nguoi goi|\balo\b|ho goi|vua goi|dang goi|goi den|goi toi")
 
 EMERGENCY_RE = re.compile(r"(da|lo|vua) (chuyen|gui|doc|cung cap|nhap|cai|bam)|dang bi (dieu khien|tru tien|tong tien|de doa)|bi tru tien|mat tien|bi lua roi")
 
@@ -141,21 +154,21 @@ def _brief(r: dict) -> dict:
 
 def assess_situation(text: str, tools: list[dict]) -> dict | None:
     """Đánh giá rủi ro của tình huống người dùng kể (gộp phân tích tin nhắn + cuộc gọi + kết quả công cụ)."""
-    msg = analyze_message(text)
-    call = analyze_call(text) if len(text) > 15 else None
-    cands = [msg] + ([call] if call else [])
-    best = max(cands, key=lambda r: r["score"])
-    score = best["score"]
+    # Chọn đúng MỘT công cụ như người dùng sẽ dùng trên web: kể về cuộc gọi → Trust Check, còn lại → Scam Checker.
+    is_call = bool(CALL_RE.search(normalize_text(text))) and len(text) > 15
+    best = analyze_call(text) if is_call else analyze_message(text)
+    # Dùng ĐÚNG điểm và mức của công cụ kiểm tra (cùng Risk Engine), không tự tính lại → chatbot và công cụ không vênh nhau.
+    score, lv, code = best["score"], best["level"], best["level_code"]
     reasons = [s["message"] for s in best["signals"]]
     for t in tools:
         if t["score"] > score:
-            score = t["score"]
+            score, lv, code = t["score"], t["level"], t["level_code"]
         reasons += [f"{t['tool']} ({t['value']}): {x}" for x in t["reasons"][:2]]
     # câu hỏi kiến thức chung (không kể tình huống) thì không chấm điểm
     if not reasons:
         return None
-    lv, code = level_of(score)
     return {"level": lv, "level_code": code, "score": round(score, 3), "reasons": list(dict.fromkeys(reasons))[:6],
+            "scenario_label": best.get("scenario_label"), "emergency": (best.get("risk") or {}).get("emergency", []),
             "advice": best["advice"], "scenarios": best.get("scenarios", [])[:2], "labels": best.get("labels", []),
             "intent": best.get("intent"),
             "evidence": [x["evidence"] for x in best["signals"] if x.get("evidence")][:4]}
@@ -203,7 +216,7 @@ def _rule_reply(text: str, risk: dict | None, tools: list[dict], kb: list[dict],
     if emergency:
         parts.append("🚨 **Xử lý ngay:**\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(EMERGENCY_STEPS, 1)))
     if risk:
-        scen = f" – khớp kịch bản: {risk['scenarios'][0]}" if risk.get("scenarios") else ""
+        scen = f" – kịch bản nghi ngờ: {risk['scenario_label']}" if risk.get("scenario_label") else ""
         parts.append(f"**Đánh giá:** {risk['level']} ({round(risk['score']*100)}/100, điểm minh họa){scen}")
         ev = [f"“{e}”" for e in risk.get("evidence", [])]
         it = risk.get("intent") or {}
@@ -211,7 +224,7 @@ def _rule_reply(text: str, risk: dict | None, tools: list[dict], kb: list[dict],
             parts.append("**Phân tích ý đồ:** " + it["reasoning"])
             m = (it.get("matches") or [None])[0]
             if m and m.get("stages"):
-                parts.append(f"**Kịch bản {m['id']} thường diễn ra:**\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(m["stages"][:4], 1)))
+                parts.append("**Kịch bản này thường diễn ra:**\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(m["stages"][:4], 1)))
         parts.append("**Bằng chứng:**\n" + "\n".join(f"- {r}" for r in risk["reasons"][:4]) + (f"\n- Cụm từ: {', '.join(ev)}" if ev else ""))
         for t in tools:
             line = f"- **{t['tool']}** `{t['value']}`: {t['level']}"
@@ -223,8 +236,8 @@ def _rule_reply(text: str, risk: dict | None, tools: list[dict], kb: list[dict],
             parts.append("**Việc nên làm:**\n" + "\n".join(f"- {x}" for x in steps[:4]))
         parts.append("**Xác minh:** tự mở ứng dụng/website chính thức hoặc gọi số in sau thẻ; với người quen, gọi lại số đã lưu. Không dùng số, link do người liên hệ đưa.")
         if risk["level_code"] != "low":
-            parts.append("**Báo cáo:** ngân hàng của bạn; phản ánh cuộc gọi/tin nhắn qua 156 hoặc 5656 (hướng dẫn tại nospam.vncert.vn); nút “Báo cáo lừa đảo” trên SAFE BANK AI.")
-        sure = "cao" if risk["score"] >= 0.8 else "vừa" if risk["score"] >= 0.5 else "thấp"
+            parts.append("**Báo cáo:** " + HOTLINE_TEXT)
+        sure = "cao" if risk["score"] >= 0.75 else "vừa" if risk["score"] >= 0.5 else "thấp"
         parts.append(f"**Độ chắc chắn:** {sure} – chỉ dựa trên nội dung bạn kể, chưa xác minh được người gửi/người gọi. "
                      + ("Bạn có thể dán nguyên văn tin nhắn, số điện thoại hoặc link để mình kiểm tra kỹ hơn." if sure != "cao" else ""))
     elif kb:
@@ -259,7 +272,7 @@ def chat(message: str, history: list[dict] | None = None) -> dict:
                 "Nếu đã lỡ đưa cho người khác, hãy đổi mật khẩu / khóa thẻ trong app ngân hàng ngay.\n\n")
     engine = "rules"
     if GROQ_API_KEY:
-        ctx = {"ket_qua_cong_cu": tools, "danh_gia_tinh_huong": risk, "khan_cap": emergency,
+        ctx = {"ket_qua_cong_cu": tools, "danh_gia_tinh_huong": risk, "khan_cap": emergency, "DANH_BA_CHINH_THUC": HOTLINES,
                "kien_thuc": [{"tai_lieu": h["title"], "muc": h["heading"], "noi_dung": h["text"]} for h in hits]
                + [{"tai_lieu": "Kho kiến thức nhanh", "muc": k["title"], "noi_dung": k["answer"], "buoc_xu_ly": k.get("steps", [])} for k in kb[:1]]}
         try:

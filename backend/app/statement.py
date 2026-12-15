@@ -291,7 +291,7 @@ Hãy trích xuất TẤT CẢ giao dịch nhìn thấy, trả về JSON đúng d
  "status": "trạng thái giao dịch nguyên văn (ví dụ: Thành công, Đang xử lý)",
  "visual_anomalies": ["chỉ liệt kê bất thường NHÌN THẤY RÕ cho thấy ảnh bị chỉnh sửa: font chữ/cỡ chữ/độ đậm của số tiền hoặc tên khác phần còn lại, chữ không thẳng hàng, nền xung quanh một vùng chữ bị lệch màu, nhòe hoặc răng cưa cục bộ. Nếu không có thì để mảng rỗng"],
  "bank_name": "tên ngân hàng / ứng dụng hiển thị trên ảnh",
- "text_issues": ["chữ/số bị méo, nhòe, sai chính tả, sai dấu tiếng Việt, ký tự vô nghĩa (dấu hiệu ảnh tạo bằng AI). Rỗng nếu không thấy"],
+ "text_issues": ["chữ/số bị méo, nhòe, ký tự vô nghĩa, chữ cái biến dạng (dấu hiệu ảnh tạo bằng AI). Nội dung chuyển khoản viết KHÔNG DẤU hoặc IN HOA là BÌNH THƯỜNG, không ghi vào đây. Rỗng nếu không thấy"],
  "layout_issues": ["các mục không thẳng hàng, khoảng cách không đều, cỡ chữ không thống nhất. Rỗng nếu không thấy"],
  "logo_issues": ["logo/biểu tượng ngân hàng sai thiết kế, méo, sai màu. Rỗng nếu không thấy"],
  "amount_consistent": "true nếu số tiền ở mọi vị trí trên ảnh giống nhau, false nếu khác nhau, null nếu chỉ có một vị trí"}

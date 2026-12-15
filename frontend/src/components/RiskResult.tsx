@@ -3,9 +3,9 @@ import type { Intent, KnowledgeHit, RiskResult } from "@/lib/api";
 import { ConfidenceBox, EmergencyBanner, EvidencePanel, LimitsBox, ReportHistory, ScoreTable, VerificationPanel } from "./RiskPanels";
 
 const STYLE = {
-  low: { bar: "bg-emerald-500", badge: "bg-emerald-100 text-emerald-800 border-emerald-300", title: "Chưa thấy dấu hiệu rủi ro rõ ràng", icon: "✓" },
-  medium: { bar: "bg-amber-500", badge: "bg-amber-100 text-amber-800 border-amber-300", title: "Cần xác minh thêm trước khi tin", icon: "!" },
-  high: { bar: "bg-red-600", badge: "bg-red-100 text-red-800 border-red-300", title: "Rủi ro cao – nhiều dấu hiệu lừa đảo", icon: "⚠" },
+  low: { bar: "bg-emerald-500", badge: "bg-emerald-100 text-emerald-800 border-emerald-300", title: "Chưa thấy dấu hiệu lừa đảo rõ ràng", icon: "✓" },
+  medium: { bar: "bg-amber-500", badge: "bg-amber-100 text-amber-800 border-amber-300", title: "Hãy cẩn thận – cần kiểm tra thêm", icon: "!" },
+  high: { bar: "bg-red-600", badge: "bg-red-100 text-red-800 border-red-300", title: "Nguy hiểm – nhiều dấu hiệu lừa đảo", icon: "⚠" },
 } as const;
 
 export function RiskBadge({ code, label }: { code: "low" | "medium" | "high"; label: string }) {
@@ -34,7 +34,7 @@ export function KnowledgePanel({ items }: { items: KnowledgeHit[] }) {
   if (!items.length) return null;
   return (
     <div>
-      <h3 className="mb-2 font-bold text-slate-900">📚 Kiến thức liên quan (Knowledge Base)</h3>
+      <h3 className="mb-2 font-bold text-slate-900">📚 Kiến thức liên quan</h3>
       <div className="space-y-2">
         {items.map((k, i) => (
           <details key={i} className="rounded-xl border border-brand-100 bg-brand-50/50 p-3 text-sm">
@@ -63,90 +63,98 @@ export function DbLayer({ db }: { db: NonNullable<RiskResult["db"]> }) {
   );
 }
 
-export default function RiskResultView({ result, extra, titles }: { result: RiskResult; extra?: React.ReactNode; titles?: Record<"low" | "medium" | "high", string> }) {
+const PLAIN = {
+  low: "Chưa thấy dấu hiệu lừa đảo rõ ràng. Nếu việc này liên quan đến tiền, bạn vẫn nên tự kiểm tra lại qua kênh chính thức.",
+  medium: "Hãy cẩn thận. Chưa chuyển tiền, chưa cung cấp thông tin cho tới khi bạn tự gọi lại số chính thức để kiểm tra.",
+  high: "Không chuyển tiền, không đọc mã OTP, không bấm link. Hãy hỏi người thân hoặc gọi tổng đài ngân hàng (số in sau thẻ).",
+} as const;
+
+export default function RiskResultView({ result, extra, titles, plain }: {
+  result: RiskResult; extra?: React.ReactNode; titles?: Record<"low" | "medium" | "high", string>;
+  plain?: Partial<Record<"low" | "medium" | "high", string>>;
+}) {
   const s = STYLE[result.level_code];
   const pct = result.risk ? Math.round(result.risk.score) : Math.round(result.score * 100);
+  const urgent = !!result.risk?.emergency.length;
+  const steps = result.advice.filter((a) => !a.startsWith("CẢNH BÁO KHẨN CẤP"));
   return (
     <div className="card overflow-hidden" data-testid="risk-result">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 p-6">
+      <div className={`flex flex-wrap items-center justify-between gap-4 border-b p-6 ${urgent ? "border-red-200 bg-red-50" : "border-slate-100"}`}>
         <div className="flex items-center gap-4">
-          <div className={`grid h-14 w-14 place-items-center rounded-2xl text-2xl font-bold text-white ${s.bar}`}>{s.icon}</div>
+          <div className={`grid h-16 w-16 shrink-0 place-items-center rounded-2xl text-3xl font-bold text-white ${s.bar}`}>{s.icon}</div>
           <div>
-            <p className="text-sm text-slate-500">Kết quả đánh giá</p>
-            <p className="text-xl font-bold text-slate-900">{titles?.[result.level_code] ?? s.title}</p>
+            <p className="text-sm text-slate-500">Kết quả kiểm tra</p>
+            <p className="text-2xl font-extrabold leading-tight text-slate-900">
+              {urgent ? "DỪNG LẠI – có dấu hiệu lừa đảo nguy hiểm" : titles?.[result.level_code] ?? s.title}
+            </p>
           </div>
         </div>
         <RiskBadge code={result.level_code} label={result.level} />
       </div>
 
       <div className="space-y-6 p-6">
+        <div className={`rounded-2xl border-2 p-5 ${result.level_code === "high" ? "border-red-300 bg-red-50" : result.level_code === "medium" ? "border-amber-300 bg-amber-50" : "border-emerald-300 bg-emerald-50"}`} data-testid="plain-summary">
+          <p className="text-lg font-semibold leading-relaxed text-slate-900">{plain?.[result.level_code] ?? PLAIN[result.level_code]}</p>
+          {result.scenario_label && (
+            <p className="mt-2 text-base text-slate-800" data-testid="scenario-label">
+              <span className="font-semibold">Giống kiểu lừa đảo: </span>{result.scenario_label}
+            </p>
+          )}
+          {!!steps.length && (
+            <>
+              <p className="mt-4 text-base font-bold text-slate-900">Việc nên làm ngay:</p>
+              <ol className="mt-2 space-y-2 text-base leading-relaxed text-slate-800">
+                {steps.slice(0, 4).map((a, i) => (
+                  <li key={i} className="flex gap-3">
+                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white font-bold text-slate-700 ring-1 ring-slate-300">{i + 1}</span>
+                    <span>{a}</span>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+        </div>
+
+        {urgent && <EmergencyBanner items={result.risk!.emergency} />}
+
         <div>
-          <div className="mb-2 flex justify-between text-sm">
+          <div className="mb-2 flex justify-between text-base">
             <span className="font-medium text-slate-600">Điểm rủi ro</span>
             <span className="font-bold text-slate-900">{pct}/100</span>
           </div>
-          <div className="relative h-3 overflow-hidden rounded-full bg-gradient-to-r from-emerald-200 via-amber-200 to-red-200">
+          <div className="relative h-4 overflow-hidden rounded-full bg-gradient-to-r from-emerald-200 via-amber-200 to-red-200">
             <div className={`h-full rounded-full ${s.bar} transition-all duration-700`} style={{ width: `${Math.max(pct, 3)}%` }} />
           </div>
-          <div className="mt-1 grid grid-cols-4 text-[11px] text-slate-400">
+          <div className="mt-1 grid grid-cols-4 text-xs text-slate-500">
             <span>0–24 Thấp</span>
             <span className="text-center">25–49 Trung bình</span>
             <span className="text-center">50–74 Cao</span>
             <span className="text-right">75–100 Rất cao</span>
           </div>
           {result.risk?.floor && result.risk.formula_score !== undefined && (
-            <p className="mt-1 text-xs text-slate-600">
-              Điểm theo công thức: {Math.round(result.risk.formula_score)} · Áp sàn cảnh báo {Math.round(result.risk.floor.score)} vì {result.risk.floor.reasons[0]?.toLowerCase()}
-            </p>
-          )}
-          {result.scenario_label && (
-            <p className="mt-3 rounded-xl bg-slate-100 px-3 py-2 text-base text-slate-800" data-testid="scenario-label">
-              <span className="font-semibold">Kịch bản nghi ngờ: </span>{result.scenario_label}
-            </p>
-          )}
-          {result.risk && result.risk.score_max > result.risk.score && (
-            <p className="mt-1 text-xs text-slate-500">Khoảng điểm có thể: {Math.round(result.risk.score)}–{Math.round(result.risk.score_max)} (còn {100 - result.risk.coverage}% trọng số chưa xác định)</p>
-          )}
-          {result.ml_probability !== undefined && (
-            <p className="mt-3 text-xs text-slate-500">
-              AI Detection · Xác suất mô hình học máy (chỉ là một nguồn phụ, không quyết định điểm): <b>{Math.round(result.ml_probability * 100)}%</b>
-              {result.rule_score !== undefined && (
-                <>
-                  {" "}· Điểm từ bộ luật nhận diện dấu hiệu: <b>{Math.round(result.rule_score * 100)}%</b>
-                </>
-              )}
-              {result.anomaly !== undefined && (
-                <>
-                  {" "}· Isolation Forest: <b>{result.anomaly ? "bất thường" : "bình thường"}</b>
-                </>
-              )}
+            <p className="mt-2 text-sm text-slate-600">
+              Điểm theo công thức: {Math.round(result.risk.formula_score)}. Được nâng lên {Math.round(result.risk.floor.score)} vì {result.risk.floor.reasons[0]?.charAt(0).toLowerCase()}{result.risk.floor.reasons[0]?.slice(1)}.
             </p>
           )}
         </div>
 
-        {!!result.risk?.emergency.length && <EmergencyBanner items={result.risk.emergency} />}
-        {result.verification && <VerificationPanel v={result.verification} />}
-        {result.risk && <ScoreTable r={result.risk} />}
-        {result.confidence && <ConfidenceBox c={result.confidence} />}
         {result.db && <DbLayer db={result.db} />}
         {result.info && Object.keys(result.info).some((k) => !k.startsWith("_")) && <InfoTable data={result.info} title="Thông tin nhận dạng" />}
-
-        {result.intent && (result.intent.elements.length > 0 || result.intent.assessment) && <IntentPanel it={result.intent} />}
 
         {extra}
 
         <div>
-          <h3 className="mb-3 font-bold text-slate-900">Dấu hiệu đáng ngờ phát hiện được ({result.signals.length})</h3>
+          <h3 className="mb-3 text-lg font-bold text-slate-900">{result.signals.length ? `Vì sao có cảnh báo (${result.signals.length})` : "Dấu hiệu đáng ngờ"}</h3>
           {result.signals.length === 0 ? (
-            <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">Không phát hiện dấu hiệu đáng ngờ rõ ràng.</p>
+            <p className="rounded-xl bg-slate-50 p-4 text-base text-slate-600">Không phát hiện dấu hiệu đáng ngờ rõ ràng.</p>
           ) : (
             <ul className="space-y-2">
               {result.signals.map((sg, i) => (
-                <li key={i} className="flex gap-3 rounded-xl border border-red-100 bg-red-50/60 p-3 text-sm">
+                <li key={i} className="flex gap-3 rounded-xl border border-red-100 bg-red-50/60 p-3 text-base">
                   <span className="mt-0.5 text-red-600">●</span>
-                  <span>
+                  <span className="min-w-0">
                     <span className="text-slate-800">{sg.message}</span>
-                    {sg.evidence && <span className="mt-1 block break-all text-xs text-slate-500">Bằng chứng: “{sg.evidence}”</span>}
+                    {sg.evidence && <span className="mt-1 block break-words text-sm text-slate-500">Trích: “{sg.evidence}”</span>}
                   </span>
                 </li>
               ))}
@@ -156,10 +164,10 @@ export default function RiskResultView({ result, extra, titles }: { result: Risk
 
         {!!result.safe_signals?.length && (
           <div>
-            <h3 className="mb-3 font-bold text-slate-900">Dấu hiệu an toàn</h3>
+            <h3 className="mb-3 text-lg font-bold text-slate-900">Dấu hiệu bình thường</h3>
             <ul className="space-y-2">
               {result.safe_signals.map((m, i) => (
-                <li key={i} className="flex gap-3 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 text-sm text-slate-800">
+                <li key={i} className="flex gap-3 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 text-base text-slate-800">
                   <span className="text-emerald-600">✓</span>
                   {m}
                 </li>
@@ -168,35 +176,28 @@ export default function RiskResultView({ result, extra, titles }: { result: Risk
           </div>
         )}
 
-        {!!result.keywords?.length && (
-          <div>
-            <h3 className="mb-2 font-bold text-slate-900">Từ khóa AI chú ý (NLP)</h3>
-            <div className="flex flex-wrap gap-2">
-              {result.keywords.map((k) => (
-                <span key={k} className="rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-xs text-slate-700">
-                  {k}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-
         {!!result.report_history?.length && <ReportHistory items={result.report_history} />}
-        <EvidencePanel result={result} />
-        {!!result.limits?.length && <LimitsBox items={result.limits} />}
-        {!!result.knowledge?.length && <KnowledgePanel items={result.knowledge} />}
 
-        <div className="rounded-2xl bg-navy p-5 text-white">
-          <h3 className="mb-3 font-bold">Đề xuất xử lý</h3>
-          <ul className="space-y-2 text-sm text-slate-100">
-            {result.advice.map((a, i) => (
-              <li key={i} className="flex gap-2">
-                <span className="text-emerald-300">→</span>
-                {a}
-              </li>
-            ))}
-          </ul>
-        </div>
+        <details className="group rounded-2xl border border-slate-200 bg-slate-50/60 p-4" data-testid="tech-details">
+          <summary className="cursor-pointer select-none text-base font-semibold text-slate-700">
+            Xem chi tiết cách chấm điểm (dành cho người muốn tìm hiểu thêm)
+          </summary>
+          <div className="mt-4 space-y-6">
+            {result.verification && <VerificationPanel v={result.verification} />}
+            {result.risk && <ScoreTable r={result.risk} />}
+            {result.confidence && <ConfidenceBox c={result.confidence} />}
+            {result.intent && (result.intent.elements.length > 0 || result.intent.assessment) && <IntentPanel it={result.intent} />}
+            {result.ml_probability !== undefined && (
+              <p className="text-xs text-slate-500">
+                Mô hình học máy (chỉ là nguồn phụ, không quyết định điểm): <b>{Math.round(result.ml_probability * 100)}%</b>
+                {result.anomaly !== undefined && <> · Giao dịch {result.anomaly ? "bất thường" : "bình thường"} so với thói quen</>}
+              </p>
+            )}
+            <EvidencePanel result={result} />
+            {!!result.limits?.length && <LimitsBox items={result.limits} />}
+            {!!result.knowledge?.length && <KnowledgePanel items={result.knowledge} />}
+          </div>
+        </details>
       </div>
     </div>
   );

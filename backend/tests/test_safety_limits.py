@@ -39,3 +39,17 @@ def test_stats_has_no_user_text():
     c.post("/api/scam-check", json={"text": "Ma OTP cua ban la 123456"})
     d = c.get("/api/stats").json()
     assert "recent" not in d and "123456" not in str(d)
+
+
+def test_chat_uses_tool_score():
+    """SAFE AI phải báo đúng điểm / mức / kịch bản như công cụ kiểm tra tin nhắn."""
+    from app import chat as chatbot
+    from app.analyzers import analyze_message
+    t = ("Cơ hội đầu tư tiền ảo cùng chuyên gia, lợi nhuận 30%/tháng, cam kết không lỗ. Nạp 50 triệu vào tài khoản sàn "
+         "để bắt đầu, hôm nay là hạn chót nhận ưu đãi.")
+    tool = analyze_message(t)
+    out = chatbot.chat(t)
+    assert out["risk"]["score"] == tool["score"] and out["risk"]["level"] == tool["level"]
+    assert tool["scenario_label"] in out["reply"]
+    legit = chatbot.chat("Vietcombank thông báo: Quý khách không cần cung cấp mật khẩu hay mã OTP cho bất kỳ ai. Hotline 1900545413.")
+    assert not legit["risk"] or legit["risk"]["level_code"] == "low"

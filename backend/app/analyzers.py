@@ -318,7 +318,7 @@ SCAM_ADVICE = {
                "Không cung cấp OTP, mật khẩu, số thẻ, CVV dưới bất kỳ hình thức nào."],
     "high": ["KHÔNG bấm link, KHÔNG trả lời, KHÔNG chuyển tiền.",
              "Nếu đã nhập thông tin: khóa thẻ/tài khoản ngay trong ứng dụng hoặc gọi tổng đài ngân hàng.",
-             "Phản ánh: gọi 156 hoặc nhắn tin S [số gửi] [nội dung] tới 5656 (xem hướng dẫn mới nhất tại nospam.vncert.vn); tra cứu tên miền lừa đảo tại tinnhiemmang.vn/website-lua-dao.",
+             "Phản ánh: gọi 156 hoặc nhắn tin S [số gửi] [nội dung] tới 5656 (đầu số của Bộ TT&TT) (xem hướng dẫn mới nhất tại nospam.vncert.vn); tra cứu tên miền lừa đảo tại tinnhiemmang.vn/website-lua-dao.",
              "Cảnh báo người thân, đặc biệt người lớn tuổi, về hình thức lừa đảo này."],
 }
 
@@ -330,7 +330,7 @@ CALL_ADVICE = {
     "high": ["CÚP MÁY NGAY. Ngân hàng/công an không bao giờ yêu cầu chuyển tiền hay đọc OTP qua điện thoại.",
              "Cơ quan công an làm việc bằng giấy mời trực tiếp, không làm việc qua điện thoại hay Zalo.",
              "Nếu đã cung cấp thông tin: khóa tài khoản ngay và báo cho ngân hàng, công an phường/xã gần nhất.",
-             "Chặn số và phản ánh: gọi 156 hoặc nhắn LD [số gọi] [nội dung] tới 5656 (xem hướng dẫn mới nhất tại nospam.vncert.vn)."],
+             "Chặn số và phản ánh: gọi 156 hoặc nhắn LD [số gọi] [nội dung] tới 5656 (đầu số của Bộ TT&TT) (xem hướng dẫn mới nhất tại nospam.vncert.vn)."],
 }
 
 TX_ADVICE = {

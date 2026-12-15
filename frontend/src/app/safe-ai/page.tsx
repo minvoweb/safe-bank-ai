@@ -1,4 +1,5 @@
 "use client";
+import OtpNotice from "@/components/OtpNotice";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "@/components/Markdown";
 import { RiskBadge } from "@/components/RiskResult";
@@ -164,7 +165,8 @@ export default function SafeAiPage() {
             />
             <button className="btn-primary px-5" disabled={loading || !input.trim()}>Gửi</button>
           </form>
-          <p className="mt-2 text-[11px] text-slate-400">SAFE AI chỉ đưa ra cảnh báo dựa trên dấu hiệu, không khẳng định một người hay tài khoản là lừa đảo khi chưa có xác minh. Khẩn cấp: gọi tổng đài ngân hàng (số sau thẻ) hoặc Công an 113.</p>
+          <div className="mt-2"><OtpNotice /></div>
+          <p className="mt-2 text-xs text-slate-500">SAFE AI chỉ đưa ra cảnh báo dựa trên dấu hiệu, không khẳng định một người hay tài khoản là lừa đảo khi chưa có xác minh. Khẩn cấp: gọi tổng đài ngân hàng (số sau thẻ) hoặc Công an 113.</p>
         </div>
       </div>
     </div>

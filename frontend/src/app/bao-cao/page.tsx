@@ -105,7 +105,7 @@ export default function ReportPage() {
           ) : (
             <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Chưa có báo cáo nào.</p>
           )}
-          <p className="mt-4 text-xs text-slate-500">Thông tin được che bớt để bảo vệ quyền riêng tư. Lưu trữ: {stats?.storage === "supabase" ? "Supabase" : "SQLite trên máy chủ"}.</p>
+          <p className="mt-4 text-xs text-slate-500">Thông tin được che bớt để bảo vệ quyền riêng tư. {stats?.storage === "supabase" ? "" : "Bản demo lưu tạm trên máy chủ, có thể bị xóa khi máy chủ khởi động lại."}</p>
         </div>
       </div>
     </>
