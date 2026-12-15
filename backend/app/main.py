@@ -24,6 +24,8 @@ async def lifespan(_app):
     if not speech.GROQ_API_KEY:
         speech.preload_in_background()  # nạp sẵn mô hình giọng nói để lần đầu không phải chờ
     image_check.preload_in_background()  # nạp sẵn mô hình phát hiện ảnh AI (nếu đã cài)
+    from . import ai_detector
+    threading.Thread(target=ai_detector.load, daemon=True).start()  # mô hình Community Forensics (tự tải ~87MB lần đầu)
     reputation.prefetch()  # tải danh sách phishing ở nền
     threading.Thread(target=_warm, daemon=True).start()  # làm nóng Knowledge Base + bộ phân tích
     yield
@@ -142,7 +144,7 @@ def root():
 def health():
     return {"status": "ok", "storage": "supabase" if db.enabled() else "memory",
             "speech": speech.available(), "speech_engine": speech.engine_name(),
-            "image_model": image_check.AI_MODEL_NAME if image_check.model_installed() else None,
+            "image_model": image_check.model_name() if (image_check.ai_detector_ready() or image_check.model_installed()) else None,
             "statement_image_reader": "groq" if statement.GROQ_API_KEY else "local-ocr",
             "warm": WARM["ready"], "warm_ms": WARM["ms"], "ai_quota": net.groq_usage(), "uptime_s": round(time.time() - WARM["started"])}
 

@@ -10,3 +10,5 @@ frontend/.next/
 .env.local
 backend/data/reports.db
 backend/data/evidence.db
+backend/models/*.safetensors
+backend/models/*.part

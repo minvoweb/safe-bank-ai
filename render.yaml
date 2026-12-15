@@ -6,7 +6,7 @@ services:
     rootDir: backend
     plan: free
     # Gói free chỉ có 512MB RAM, không đủ chạy mô hình giọng nói tốt → nên điền GROQ_API_KEY (miễn phí).
-    buildCommand: pip install -r requirements.txt && python -m app.train
+    buildCommand: pip install -r requirements.txt && python -m app.train && (python -c "from app import ai_detector; ai_detector.load()" || true)
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
     envVars:

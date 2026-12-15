@@ -103,6 +103,7 @@ def test_image_camera_photo_low():
 
 
 def test_image_model_labels(monkeypatch):
+    monkeypatch.setenv("AI_DETECTOR", "0")  # kiểm tra nhánh mô hình transformers tùy chọn
     monkeypatch.setattr(image_check, "model_installed", lambda: True)
     monkeypatch.setattr(image_check, "_get_pipe", lambda: (lambda img, top_k=None: [{"label": "artificial", "score": 0.9}, {"label": "human", "score": 0.1}]))
     d = c.post("/api/image-check", files={"file": ("p.jpg", _photo_with_exif())}).json()
@@ -112,3 +113,14 @@ def test_image_model_labels(monkeypatch):
 def test_bad_files():
     assert c.post("/api/image-check", files={"file": ("x.jpg", b"not an image")}).status_code == 400
     assert c.post("/api/statement-check", files={"file": ("x.docx", b"abc")}).status_code == 400
+
+
+def test_commfor_detector_runs():
+    """Mô hình Community Forensics (NumPy) chạy được và trả xác suất 0–1 (bỏ qua nếu chưa có trọng số)."""
+    import os
+    import pytest
+    from app import ai_detector
+    if not os.path.exists(ai_detector.WEIGHTS):
+        pytest.skip("chưa tải trọng số")
+    p = ai_detector.predict(_photo_with_exif())
+    assert p is not None and 0.0 <= p <= 1.0

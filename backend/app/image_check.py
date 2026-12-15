@@ -83,6 +83,29 @@ def preload_in_background():
 
 
 def _model_probability(img: Image.Image):
+    """Ưu tiên mô hình Community Forensics (NumPy, chạy được trên máy chủ miễn phí); không có thì dùng mô hình transformers tùy chọn."""
+    from . import ai_detector
+    if ai_detector.enabled():
+        try:
+            p = ai_detector.predict(img)
+            if p is not None:
+                return p, None
+        except Exception as e:  # noqa: BLE001
+            print("Mô hình Community Forensics lỗi:", e)
+    return _hf_model_probability(img)
+
+
+def ai_detector_ready() -> bool:
+    from . import ai_detector
+    return ai_detector.status()["ready"]
+
+
+def model_name() -> str:
+    from . import ai_detector
+    return ai_detector.NAME if ai_detector.status()["ready"] else AI_MODEL_NAME
+
+
+def _hf_model_probability(img: Image.Image):
     if not model_installed():
         return None, "Chưa cài mô hình học sâu (xem README, mục Kiểm tra ảnh AI)."
     pipe = _get_pipe()
@@ -465,16 +488,15 @@ def analyze_image(raw: bytes, use_vision: bool = True) -> dict:
         elif vis["assessment"] == "medium" or cues:
             vis_add = 0.1
 
+    # Dấu vết điểm ảnh là tín hiệu yếu → tối đa "Rủi ro trung bình", trừ khi có từ 2 tín hiệu độc lập (vd nền nhiễu + AI thị giác).
+    n_indep = len(pix["signals"]) + (1 if vis_add >= 0.25 else 0)
+    cap = 0.75 if (n_indep >= 2 and (pix["screen_noise"] or vis_add >= 0.25)) else 0.49
+    score = min(0.2 + heuristic + vis_add, cap)
     if model_p is not None:
-        score = 0.7 * model_p + 0.3 * heuristic + vis_add
-        if meta["camera"]:
-            score -= 0.1
-    else:
-        # Không có mô hình học sâu: dấu vết điểm ảnh là tín hiệu yếu → tối đa "Rủi ro trung bình",
-        # trừ khi có từ 2 tín hiệu độc lập (vd nền nhiễu + AI thị giác).
-        n_indep = len(pix["signals"]) + (1 if vis_add >= 0.25 else 0)
-        cap = 0.75 if (n_indep >= 2 and (pix["screen_noise"] or vis_add >= 0.25)) else 0.49
-        score = min(0.2 + heuristic + vis_add, cap)
+        # Mô hình học sâu chỉ được NÂNG điểm: trên tập đánh giá nó gần như không báo nhầm ảnh thật,
+        # nhưng bỏ sót khá nhiều ảnh AI đã bị nén lại (JPEG) – nên điểm thấp của mô hình không chứng minh ảnh thật.
+        m_score = 0.7 * model_p + 0.3 * heuristic + vis_add - (0.1 if meta["camera"] else 0)
+        score = max(score, m_score)
     if meta["strong_ai"]:
         score = max(score, 0.95)
     if meta["edited"]:
@@ -488,10 +510,11 @@ def analyze_image(raw: bytes, use_vision: bool = True) -> dict:
 
     signals = meta["signals"] + pix["signals"] + vis_signals
     if model_p is not None and model_p >= 0.5:
-        signals.insert(0, {"message": f"Mô hình học sâu đánh giá {model_p*100:.0f}% khả năng ảnh do AI tạo ra.", "evidence": AI_MODEL_NAME})
+        signals.insert(0, {"message": f"Mô hình học sâu (huấn luyện trên ảnh của hàng nghìn công cụ tạo ảnh) đánh giá {model_p*100:.0f}% khả năng ảnh do AI tạo ra.", "evidence": model_name()})
     safe = meta["safe"] + ([] if meta["strong_ai"] or pix["screen_noise"] else pix["safe"])
     if model_p is not None and model_p < 0.5:
-        safe.insert(0, f"Mô hình học sâu đánh giá ảnh giống ảnh thật ({(1-model_p)*100:.0f}%).")
+        safe.insert(0, f"Mô hình học sâu chưa thấy dấu hiệu ảnh AI ({model_p*100:.0f}% khả năng AI). Lưu ý: ảnh đã bị nén qua Zalo/Facebook "
+                       "có thể làm mô hình bỏ sót ảnh AI.")
     if no_provenance:
         safe.append("Ảnh không có thông tin nguồn gốc (máy chụp, chứng chỉ C2PA) nên không thể xác nhận là ảnh thật. Thiếu metadata "
                     "cũng KHÔNG chứng minh ảnh giả (mạng xã hội thường xóa metadata).")
@@ -533,7 +556,7 @@ def analyze_image(raw: bytes, use_vision: bool = True) -> dict:
     return {
         "module": "image_check", "score": round(score, 3), "level": lv, "level_code": code,
         "ml_probability": round(model_p, 3) if model_p is not None else None,
-        "model_used": AI_MODEL_NAME if model_p is not None else None, "model_note": model_note,
+        "model_used": model_name() if model_p is not None else None, "model_note": model_note,
         "signals": signals, "safe_signals": safe, "advice": advice, "verdict": verdict,
         "looks_like_document": bool(pix["doc_like"] or (vis and vis["is_document"])), "vision": vis,
         "screen_noise": bool(pix["screen_noise"]),
@@ -589,7 +612,7 @@ def build_checklists(meta, pix, fmap, vis, model_p, img, fmt):
          "status": BAD if any("Kích thước" in x["message"] for x in pix["signals"]) else OK, "detail": m.get("Kích thước", "")},
         {"code": "A6", "name": "Mô hình học sâu phát hiện ảnh AI",
          "status": NA if model_p is None else (BAD if model_p >= 0.5 else OK),
-         "detail": "Chưa cài (tùy chọn, chạy trên laptop)" if model_p is None else f"{model_p*100:.0f}% khả năng ảnh AI"},
+         "detail": "Mô hình chưa sẵn sàng" if model_p is None else f"{model_p*100:.0f}% khả năng ảnh AI (Community Forensics)"},
         {"code": "A7", "name": "AI thị giác (Groq) thấy chi tiết bất thường",
          "status": NA if not vis else (BAD if vis["ai_cues"] else OK), "detail": "; ".join(vis["ai_cues"]) if vis and vis["ai_cues"] else ("Cần GROQ_API_KEY" if not vis else "Không thấy chữ méo, tay/ngón biến dạng, logo sai")},
     ]
