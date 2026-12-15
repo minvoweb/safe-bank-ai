@@ -457,8 +457,13 @@ _HEAVY = __import__("threading").Semaphore(1)  # máy chủ miễn phí 512 MB: 
 
 def analyze_image(raw: bytes, use_vision: bool = True) -> dict:
     with _HEAVY:
+        t0 = __import__("time").perf_counter()
         try:
-            return _analyze_image(raw, use_vision)
+            r = _analyze_image(raw, use_vision)
+            r["elapsed_ms"] = int((__import__("time").perf_counter() - t0) * 1000)
+            from . import ai_detector
+            r["detector_ms"] = ai_detector.LAST_MS
+            return r
         finally:
             __import__("gc").collect()
 

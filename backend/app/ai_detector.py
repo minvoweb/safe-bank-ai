@@ -13,6 +13,9 @@ import io
 import json
 import os
 import struct
+import time
+
+LAST_MS = None  # thời gian chạy mô hình lần gần nhất (ms), để theo dõi tốc độ
 import threading
 import urllib.request
 
@@ -152,5 +155,8 @@ def predict(raw_or_img) -> float | None:
     if w is None:
         return None
     img = raw_or_img if isinstance(raw_or_img, Image.Image) else Image.open(io.BytesIO(raw_or_img))
+    global LAST_MS
+    t0 = time.perf_counter()
     logit = _forward(w, preprocess(img))
+    LAST_MS = int((time.perf_counter() - t0) * 1000)
     return float(1 / (1 + np.exp(-logit)))

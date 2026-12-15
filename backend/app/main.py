@@ -3,6 +3,11 @@ from __future__ import annotations
 
 import json
 import os
+
+# Máy chủ miễn phí chỉ có một phần nhỏ CPU: thư viện tính toán (OpenBLAS/OpenMP) tự mở nhiều luồng
+# sẽ tranh nhau CPU và chậm đi hàng chục lần → giới hạn 1–2 luồng (đặt trước khi import numpy).
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    os.environ.setdefault(_v, os.environ.get("CPU_THREADS", "1"))
 import threading
 import time
 from contextlib import asynccontextmanager
