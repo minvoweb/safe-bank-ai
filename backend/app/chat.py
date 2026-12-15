@@ -21,6 +21,7 @@ import re
 import urllib.error
 import urllib.request
 
+from . import net
 from . import knowledge, lookup
 from .analyzers import analyze_call, analyze_message, level_of
 from .features import extract_urls, normalize_text
@@ -172,6 +173,7 @@ def _groq_reply(history: list[dict], user_text: str, context: str) -> tuple[str,
         req = urllib.request.Request(GROQ_CHAT_URL, data=json.dumps(body).encode(), method="POST", headers={
             "Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json", "User-Agent": "safe-bank-ai/1.0"})
         try:
+            net.groq_take()
             with urllib.request.urlopen(req, timeout=45) as r:
                 content = json.loads(r.read())["choices"][0]["message"]["content"] or ""
             content = re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()

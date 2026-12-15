@@ -3,20 +3,13 @@ import { useEffect, useState } from "react";
 import PageHeader from "@/components/PageHeader";
 import { API_URL, getJSON } from "@/lib/api";
 
-type M = { accuracy: number; precision: number; recall: number; f1: number; roc_auc: number; n_train: number; n_test: number; model: string };
+type M = { accuracy: number; n_train: number; n_test: number; model: string };
 type Data = { total: number; scam: number; legit: number; by_source?: Record<string, number> };
 type PRF = { accuracy: number; precision: number; recall: number };
 type Realistic = { n: number; excluded_overlap: number; scam: number; legit: number; ml_only: PRF; system: PRF; note: string };
 type Metrics = { trained_at: string; note: string; sms: M & { data?: Data }; call: M & { data?: Data }; url: M; transaction: M; realistic?: Realistic };
 const SRC: Record<string, string> = { clean: "câu chuẩn", stt: "kiểu giọng nói (không dấu câu, từ đệm)", knowledge_base: "trích từ tài liệu" };
 type Stats = { total: number; storage: string; by_level: Record<string, number>; by_module: Record<string, number> };
-
-const NAMES: Record<string, string> = {
-  sms: "Tin nhắn (Scam Checker)",
-  url: "Đường link (Scam Checker)",
-  call: "Cuộc gọi (Trust Check)",
-  transaction: "Giao dịch (Fraud Detection)",
-};
 
 const TECH = [
   ["Frontend", "Next.js, ReactJS, Tailwind CSS"],
@@ -54,39 +47,17 @@ export default function AboutPage() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="card p-6 lg:col-span-2">
-          <h2 className="text-lg font-bold text-navy">Kết quả kiểm thử mô hình</h2>
+          <h2 className="text-lg font-bold text-navy">Kết quả kiểm thử (tham khảo)</h2>
           {err && <p className="mt-3 text-sm text-red-600">Không tải được số liệu từ {API_URL}. Hãy bật backend.</p>}
           {m && (
             <>
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-left text-slate-500">
-                      <th className="py-2 pr-3">Mô hình</th>
-                      <th className="px-2">Accuracy</th>
-                      <th className="px-2">Precision</th>
-                      <th className="px-2">Recall</th>
-                      <th className="px-2">F1</th>
-                      <th className="px-2">ROC-AUC</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(["sms", "url", "call", "transaction"] as const).map((k) => (
-                      <tr key={k} className="border-b last:border-0">
-                        <td className="py-3 pr-3">
-                          <b className="text-navy">{NAMES[k]}</b>
-                          <span className="block text-xs text-slate-500">
-                            {m[k].model} · train {m[k].n_train} / test {m[k].n_test}
-                          </span>
-                        </td>
-                        {[m[k].accuracy, m[k].precision, m[k].recall, m[k].f1, m[k].roc_auc].map((v, i) => (
-                          <td key={i} className="px-2 font-mono">{(v * 100).toFixed(1)}%</td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              {m.realistic && (
+                <div className="mt-4 rounded-xl border border-brand-200 bg-brand-50 p-3 text-xs text-slate-700">
+                  <p className="font-semibold text-navy">Bộ kiểm thử do nhóm tự viết theo kịch bản thực tế ({m.realistic.n} câu: {m.realistic.scam} lừa đảo, {m.realistic.legit} bình thường; bỏ {m.realistic.excluded_overlap} câu trùng tài liệu huấn luyện)</p>
+                  <p>Chỉ mô hình ML: đúng {(m.realistic.ml_only.accuracy * 100).toFixed(0)}%, bắt được {(m.realistic.ml_only.recall * 100).toFixed(0)}% ca lừa đảo · Cả hệ thống (ML + luật + kịch bản): đúng {(m.realistic.system.accuracy * 100).toFixed(0)}%, bắt được {(m.realistic.system.recall * 100).toFixed(0)}%</p>
+                  <p className="text-slate-500">{m.realistic.note}</p>
+                </div>
+              )}
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {(["sms", "call"] as const).map((k) => m[k].data && (
                   <div key={k} className="rounded-xl border border-slate-200 p-3 text-xs text-slate-600">
@@ -96,16 +67,9 @@ export default function AboutPage() {
                   </div>
                 ))}
               </div>
-              {m.realistic && (
-                <div className="mt-3 rounded-xl border border-brand-200 bg-brand-50 p-3 text-xs text-slate-700">
-                  <p className="font-semibold text-navy">Bộ kiểm thử kịch bản thực tế ({m.realistic.n} câu: {m.realistic.scam} lừa đảo, {m.realistic.legit} bình thường; bỏ {m.realistic.excluded_overlap} câu trùng tài liệu huấn luyện)</p>
-                  <p>Chỉ mô hình ML: đúng {(m.realistic.ml_only.accuracy * 100).toFixed(0)}%, bắt được {(m.realistic.ml_only.recall * 100).toFixed(0)}% ca lừa đảo · Cả hệ thống (ML + luật + kịch bản): đúng {(m.realistic.system.accuracy * 100).toFixed(0)}%, bắt được {(m.realistic.system.recall * 100).toFixed(0)}%</p>
-                  <p className="text-slate-500">{m.realistic.note}</p>
-                </div>
-              )}
               <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
-                Lưu ý: {m.note}. Số liệu cao do dữ liệu giả lập có cấu trúc rõ ràng; với dữ liệu thực tế, độ chính xác sẽ thấp hơn và cần thu thập thêm dữ liệu.
-                Huấn luyện lúc {m.trained_at}.
+                Lưu ý: đây là số liệu tham khảo trên tập kiểm thử nội bộ do nhóm tự xây dựng (dữ liệu giả lập), chưa phải đánh giá trên dữ liệu thực tế
+                độc lập. Khi dùng thực tế, độ chính xác sẽ thấp hơn và cần thêm dữ liệu được chuyên gia kiểm duyệt. Huấn luyện lúc {m.trained_at}.
               </p>
             </>
           )}

@@ -32,6 +32,8 @@ import urllib.error
 import urllib.request
 import uuid
 
+from . import net
+
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 GROQ_MODEL = os.getenv("GROQ_MODEL", "whisper-large-v3")
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
@@ -89,6 +91,7 @@ def _groq(path: str) -> dict:
         "User-Agent": "safe-bank-ai/1.0",
     })
     t0 = time.time()
+    net.groq_take()
     with urllib.request.urlopen(req, timeout=90) as r:
         data = json.loads(r.read())
     segs = [{"start": round(s.get("start", 0), 1), "end": round(s.get("end", 0), 1), "text": s.get("text", "").strip()}

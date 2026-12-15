@@ -14,7 +14,6 @@ export const LINKS = [
   { href: "/game", label: "Game" },
   { href: "/risk-calculator", label: "Tính điểm" },
   { href: "/about", label: "Cách hoạt động" },
-  { href: "/quan-tri", label: "Quản trị" },
 ];
 
 export function Logo() {

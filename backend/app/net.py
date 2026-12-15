@@ -77,3 +77,30 @@ class Timer:
     def done(self) -> dict:
         self.steps["tổng"] = round((time.perf_counter() - self.t0) * 1000)
         return self.steps
+
+
+# ---- Giới hạn lượt gọi Groq (chặn tạm, tránh hết hạn mức đúng lúc demo) ----
+GROQ_MAX_PER_HOUR = int(os.getenv("GROQ_MAX_PER_HOUR", "300"))
+_groq_calls: list[float] = []
+
+
+class QuotaExceeded(RuntimeError):
+    """Vượt trần lượt gọi Groq trong giờ → công cụ tự chuyển sang chế độ luật / đọc ảnh cục bộ."""
+
+
+def groq_take() -> None:
+    """Gọi ngay trước mỗi yêu cầu tới Groq. Vượt trần thì ném QuotaExceeded (nơi gọi đã có nhánh dự phòng)."""
+    now = time.time()
+    with _lock:
+        while _groq_calls and now - _groq_calls[0] > 3600:
+            _groq_calls.pop(0)
+        if len(_groq_calls) >= GROQ_MAX_PER_HOUR:
+            raise QuotaExceeded("Đã đạt trần lượt gọi AI trong giờ")
+        _groq_calls.append(now)
+
+
+def groq_usage() -> dict:
+    now = time.time()
+    with _lock:
+        used = sum(1 for t in _groq_calls if now - t <= 3600)
+    return {"used_last_hour": used, "limit_per_hour": GROQ_MAX_PER_HOUR}

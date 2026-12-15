@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from . import chat as chatbot
-from . import db, image_check, intent, knowledge, lookup, reports, reputation, risk_engine, speech, statement
+from . import db, image_check, intent, knowledge, lookup, net, reports, reputation, risk_engine, speech, statement
 from .analyzers import analyze_call, analyze_message, analyze_transaction, models
 from .train import MODEL_DIR
 
@@ -48,9 +48,54 @@ WARM = {"ready": False, "ms": None, "started": time.time()}
 app = FastAPI(title="SAFE BANK AI API", version="1.0.0", lifespan=lifespan,
               description="API phân tích rủi ro lừa đảo – bản demo cuộc thi (dữ liệu giả lập).")
 
-origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
+# CORS: mặc định chỉ cho trang web chính thức + máy cá nhân. Đặt ALLOWED_ORIGINS="*" nếu muốn mở cho mọi nguồn.
+DEFAULT_ORIGINS = "https://safe-bank-ai-six.vercel.app,http://localhost:3000,http://127.0.0.1:3000"
+origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"], allow_headers=["*"],
+                   allow_origin_regex=r"https://safe-bank-ai[a-z0-9-]*\.vercel\.app",
                    expose_headers=["X-Process-Time-Ms"])
+
+# Giới hạn lượt gọi theo IP (trong bộ nhớ): chặn gọi dồn làm hết hạn mức AI. Đặt RATE_LIMIT_OFF=1 để tắt.
+HEAVY_PATHS = ("/api/chat", "/api/ocr", "/api/image-check", "/api/bill-check", "/api/statement-check",
+               "/api/trust-check/audio", "/api/check/social-image", "/api/admin/")
+HEAVY_LIMIT = int(os.getenv("RATE_LIMIT_HEAVY", "20"))      # lượt / 10 phút / IP cho công cụ dùng AI đọc ảnh, giọng nói, chat
+GENERAL_LIMIT = int(os.getenv("RATE_LIMIT_GENERAL", "120"))  # lượt / 10 phút / IP cho mọi yêu cầu POST khác
+RATE_WINDOW = 600
+_hits: dict[tuple[str, str], list[float]] = {}
+_hits_lock = threading.Lock()
+
+
+def _client_ip(request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")
+    return (fwd.split(",")[0].strip() if fwd else "") or (request.client.host if request.client else "?")
+
+
+def rate_check(ip: str, bucket: str, limit: int, now: float | None = None) -> bool:
+    """True nếu còn lượt. Cửa sổ trượt RATE_WINDOW giây."""
+    now = time.time() if now is None else now
+    with _hits_lock:
+        q = _hits.setdefault((ip, bucket), [])
+        while q and now - q[0] > RATE_WINDOW:
+            q.pop(0)
+        if len(q) >= limit:
+            return False
+        q.append(now)
+        if len(_hits) > 20000:
+            for k in [k for k, v in _hits.items() if not v or now - v[-1] > RATE_WINDOW][:5000]:
+                _hits.pop(k, None)
+        return True
+
+
+@app.middleware("http")
+async def rate_limit(request, call_next):
+    if request.method == "POST" and request.url.path.startswith("/api/") and os.getenv("RATE_LIMIT_OFF") != "1":
+        ip = _client_ip(request)
+        heavy = request.url.path.startswith(HEAVY_PATHS)
+        ok = rate_check(ip, "heavy", HEAVY_LIMIT) if heavy else rate_check(ip, "general", GENERAL_LIMIT)
+        if not ok:
+            from fastapi.responses import JSONResponse
+            return JSONResponse({"detail": "Bạn đang kiểm tra quá nhanh. Vui lòng thử lại sau vài phút."}, status_code=429)
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -99,7 +144,7 @@ def health():
             "speech": speech.available(), "speech_engine": speech.engine_name(),
             "image_model": image_check.AI_MODEL_NAME if image_check.model_installed() else None,
             "statement_image_reader": "groq" if statement.GROQ_API_KEY else "local-ocr",
-            "warm": WARM["ready"], "warm_ms": WARM["ms"], "uptime_s": round(time.time() - WARM["started"])}
+            "warm": WARM["ready"], "warm_ms": WARM["ms"], "ai_quota": net.groq_usage(), "uptime_s": round(time.time() - WARM["started"])}
 
 
 def with_kb(r: dict, domain, query: str = "") -> dict:
@@ -504,4 +549,5 @@ def metrics():
 
 @app.get("/api/stats")
 def stats():
-    return {**db.stats(), "recent": db.recent(10)}
+    # Không trả nội dung người dùng đã nhập (có thể chứa SĐT, OTP...) – chỉ số liệu tổng hợp.
+    return db.stats()

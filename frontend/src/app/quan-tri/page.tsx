@@ -93,7 +93,7 @@ export default function AdminPage() {
           {st && !st.admin_enabled && (
             <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">Máy chủ chưa đặt biến môi trường <code>ADMIN_KEY</code> nên chưa tải lên được qua web. Vẫn có thể chép file vào thư mục <code>backend/knowledge/tai-lieu-them/</code>, hệ thống tự đọc lại.</p>
           )}
-          <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Mã quản trị (ADMIN_KEY)" className="w-full rounded-xl border border-slate-300 px-4 py-2 text-sm" />
+          <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Mã quản trị (ADMIN_KEY)" className="w-full rounded-xl border border-slate-300 px-4 py-2 text-sm" />
           <input type="file" accept=".pdf,.docx,.md,.txt,.jsonl" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm" />
           <button className="btn-primary px-5 py-2 text-sm" disabled={busy || !file || !key}>{busy ? "Đang đọc tài liệu…" : "Tải lên"}</button>
           {msg && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{msg}</p>}

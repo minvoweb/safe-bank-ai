@@ -22,6 +22,7 @@ import urllib.request
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 
+from . import net
 from .features import neutralize_negations, normalize_text
 
 LIB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "knowledge", "14_thu_vien_kich_ban.jsonl")
@@ -307,6 +308,7 @@ def llm_intent(text: str, kind: str) -> dict | None:
         req = urllib.request.Request(GROQ_CHAT_URL, data=json.dumps(body).encode(), method="POST", headers={
             "Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "safe-bank-ai/1.0"})
         try:
+            net.groq_take()
             with urllib.request.urlopen(req, timeout=12) as r:
                 content = json.loads(r.read())["choices"][0]["message"]["content"] or ""
             content = re.sub(r"<think>.*?</think>", "", content, flags=re.S)

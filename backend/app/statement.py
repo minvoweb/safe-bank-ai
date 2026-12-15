@@ -25,6 +25,7 @@ from statistics import median
 
 import pandas as pd
 
+from . import net
 from .analyzers import TX_ADVICE, score_transactions
 from .features import normalize_text
 
@@ -311,6 +312,7 @@ def _groq_vision(raw: bytes, mime: str) -> tuple[list[dict], dict]:
     }
     req = urllib.request.Request(GROQ_CHAT_URL, data=json.dumps(payload).encode(), method="POST", headers={
         "Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json", "User-Agent": "safe-bank-ai/1.0"})
+    net.groq_take()
     with urllib.request.urlopen(req, timeout=90) as r:
         content = json.loads(r.read())["choices"][0]["message"]["content"]
     content = re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()
@@ -550,6 +552,7 @@ def image_to_text(raw: bytes, mime: str = "image/png") -> tuple[str, str]:
         req = urllib.request.Request(GROQ_CHAT_URL, data=json.dumps(payload).encode(), method="POST", headers={
             "Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json", "User-Agent": "safe-bank-ai/1.0"})
         try:
+            net.groq_take()
             with urllib.request.urlopen(req, timeout=60) as r:
                 content = json.loads(r.read())["choices"][0]["message"]["content"] or ""
             return re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip(), f"Groq {GROQ_VISION_MODEL}"

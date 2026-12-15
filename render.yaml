@@ -18,8 +18,8 @@ services:
         value: base
       - key: WHISPER_PRELOAD
         value: "0"
-      - key: ALLOWED_ORIGINS
-        value: "*"
+      - key: ALLOWED_ORIGINS   # chỉ cho trang web chính thức gọi API (để trống = mặc định trong code)
+        value: "https://safe-bank-ai-six.vercel.app,http://localhost:3000"
       - key: GOOGLE_SAFE_BROWSING_KEY   # (tùy chọn) danh tiếng website
         sync: false
       - key: ADMIN_KEY   # mật khẩu trang Quản trị (tải tài liệu, huấn luyện lại)

@@ -29,6 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import ExifTags, Image, ImageChops, ImageFilter, ImageOps
 
+from . import net
 from .analyzers import level_of
 
 Image.MAX_IMAGE_PIXELS = 60_000_000
@@ -385,6 +386,7 @@ def vision_review(raw: bytes, mime: str) -> dict | None:
     req = urllib.request.Request(statement.GROQ_CHAT_URL, data=json.dumps(payload).encode(), method="POST", headers={
         "Authorization": f"Bearer {statement.GROQ_API_KEY}", "Content-Type": "application/json", "User-Agent": "safe-bank-ai/1.0"})
     try:
+        net.groq_take()
         with urllib.request.urlopen(req, timeout=60) as r:
             content = json.loads(r.read())["choices"][0]["message"]["content"]
         content = re.sub(r"<think>.*?</think>", "", content, flags=re.S)
