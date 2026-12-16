@@ -14,7 +14,7 @@ import time
 import urllib.request
 from difflib import SequenceMatcher
 
-from . import social_trust, webfeeds, emailauth, intent, net, reports, reputation, webcheck
+from . import social_trust, webfeeds, phone_intel, emailauth, intent, net, reports, reputation, webcheck
 from .analyzers import _s_from, analyze_message, content_criteria as _content_criteria, level_of, scenario_floor
 from .data_gen import LEGIT_DOMAINS
 from .risk_engine import Risk, apply, now_iso
@@ -217,13 +217,28 @@ def check_phone(phone: str, context: str = ""):
     else:
         for c in ("impersonation", "urgent_transfer", "otp_request"):
             rk.unknown(c, "Chưa có nội dung cuộc gọi / tin nhắn từ số này – hãy mô tả người gọi nói gì.")
+    # Xác thực thuê bao (Twilio / IPQS / Numverify nếu có khóa) – tách khỏi điểm rủi ro
+    ext = phone_intel.lookup_all(p) if kind in ("mobile", "landline", "international", "invalid", "hotline") else \
+        {k: {"ok": False, "configured": phone_intel.configured()[k], "error": "không áp dụng cho số tổng đài / số ngắn"} for k in ("twilio", "ipqs", "numverify")}
+    n_hits = len(db_res["verified"]) + db_res["community"]["count"]
+    ver = phone_intel.verification(kind, info, ext, db_checked=True, db_hits=n_hits)
+    iq = ext["ipqs"]
+    if iq.get("ok") and ((iq.get("fraud_score") or 0) >= 85 or iq.get("recent_abuse")):
+        rk.hit("report_history", 2, f"IPQualityScore: điểm gian lận {iq.get('fraud_score')}/100" + (", bị lạm dụng gần đây" if iq.get("recent_abuse") else "") + ".",
+               p, source="IPQualityScore", tier="expert")
+    if ver["voip"]:
+        if context.strip() and rk.s_of("impersonation"):
+            rk.hit("impersonation", 3, "Người gọi xưng là tổ chức nhưng số là VoIP / số ảo thuê qua Internet – ngân hàng, cơ quan không gọi bằng số loại này.",
+                   p, source="Loại số (dịch vụ tra cứu)", tier="expert")
+        other.append({"message": "Số là VoIP / số ảo (gọi qua Internet, dễ thuê và bỏ). Đây chỉ là dấu hiệu phụ, không tự nó chứng minh lừa đảo.", "evidence": p})
     info["Đăng ký chính chủ"] = "Không tra được với số của người khác (xem hướng dẫn bên dưới)"
     info["Uy tín nhà mạng"] = ("Mọi nhà mạng trong danh sách đều được Nhà nước cấp phép; nhà mạng không quyết định số đó có lừa đảo hay không"
                                if kind == "mobile" else "Không áp dụng")
     limits = ["Số hiển thị khi gọi đến có thể bị GIẢ MẠO (caller ID spoofing): kể cả khi hiện đúng số tổng đài, vẫn có thể là kẻ gian.",
+              "Loại số VoIP / số ảo, SIM swap chỉ tra được khi cấu hình dịch vụ Twilio / IPQualityScore / Numverify (" + "; ".join(ver["services_note"] or ["đã cấu hình"]) + ").",
               "Không tra được ai đứng tên số của người khác; nhà mạng không công khai dữ liệu này.",
               "Danh sách cảnh báo trong bản demo là dữ liệu mẫu; phản ánh cộng đồng chưa được kiểm duyệt."]
-    return _finish("phone_check", rk, safe, db_res, {"info": info, "self_check": SELF_CHECK, "report_history": history, "scenarios": scen},
+    return _finish("phone_check", rk, safe, db_res, {"info": info, "self_check": SELF_CHECK, "report_history": history, "scenarios": scen, "phone_verification": ver},
                    valid, ownership, limits, other_signals=other)
 
 

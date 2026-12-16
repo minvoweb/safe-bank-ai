@@ -205,3 +205,24 @@ def test_social_created_date_months():
     assert created_months("Ngày tạo trang: 02/11/2026", d) == 1
     assert created_months("tháng 3, 2019", d) == 93
     assert created_months("không có ngày", d) is None
+
+
+def test_phone_verification_scores_and_optional_services(monkeypatch):
+    """Không có khóa: không giả lập, ghi chưa cấu hình. Có khóa (giả lập phản hồi API): VoIP + xưng ngân hàng → mạo danh;
+    eSIM luôn 'không xác định được' và không bị tính là dấu hiệu xấu."""
+    from app import lookup, phone_intel
+    r = lookup.check_phone("0912345678")
+    v = r["phone_verification"]
+    assert 0 < v["score"] < 70 and not v["services_used"]
+    assert any("chưa cấu hình" in n for n in v["services_note"])
+    esim = next(x for x in v["rows"] if x["key"] == "esim")
+    assert esim["status"] == "unknown" and "KHÔNG phải dấu hiệu lừa đảo" in esim["value"]
+    monkeypatch.setattr(phone_intel, "IPQS_KEY", "k")
+    monkeypatch.setattr(phone_intel, "_get", lambda url, *a, **k: {"success": True, "valid": True, "active": True, "fraud_score": 92,
+                                                                   "recent_abuse": True, "VOIP": True, "line_type": "VOIP", "carrier": "Ví dụ VoIP"})
+    r = lookup.check_phone("0912345678", "Alo, tôi là nhân viên ngân hàng Vietcombank, tài khoản của anh bị khóa")
+    v = r["phone_verification"]
+    assert v["voip"] and "IPQualityScore" in v["services_used"]
+    rows = {x["id"]: x["s"] for x in r["risk"]["rows"]}
+    assert rows["impersonation"] >= 3 and rows["report_history"] >= 2
+    assert next(x for x in v["rows"] if x["key"] == "spam")["status"] == "suspicious"

@@ -499,13 +499,38 @@ type SocialExtra = RiskResult & {
   topic_profile?: { sentences: number; money_sentences: number; money_ratio: number; topics: { topic: string; count: number; example: string }[] } | null;
   image_text?: string; image_reader?: string;
 };
-type PhoneExtra = RiskResult & { self_check: string[] };
+type PhoneVer = { score: number; level: string; note: string; services_used: string[];
+  rows: { key: string; label: string; value: string; source: string; status: "verified" | "unverified" | "suspicious" | "unknown" }[] };
+type PhoneExtra = RiskResult & { self_check: string[]; phone_verification?: PhoneVer };
+
+const VER_ICON = { verified: "✅", unverified: "ℹ️", suspicious: "⚠️", unknown: "❔" };
 
 function PhonePanel({ r }: { r: PhoneExtra }) {
+  const v = r.phone_verification;
   return (
+    <div className="space-y-3">
+    {v && (
+      <div className="rounded-xl border border-slate-200 p-3 text-sm">
+        <h3 className="font-bold text-slate-900">Điểm xác thực thông tin số: {v.score}/100 – {v.level}</h3>
+        <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-sky-500" style={{ width: `${Math.max(4, v.score)}%` }} /></div>
+        <p className="mt-1 text-xs text-slate-500">Khác với điểm rủi ro ở trên: điểm này cho biết hệ thống kiểm chứng được bao nhiêu thông tin. Thấp là do thiếu dữ liệu, không có nghĩa số đáng ngờ.</p>
+        <table className="mt-2 w-full text-xs">
+          <tbody>
+            {v.rows.map((x) => (
+              <tr key={x.key} className="border-t border-slate-100 align-top">
+                <td className="py-1 pr-2 text-slate-500">{VER_ICON[x.status]} {x.label}</td>
+                <td className="py-1 text-slate-800">{x.value}{x.source && x.source !== "—" && <span className="text-slate-400"> ({x.source})</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-2 text-xs text-slate-500">{v.services_used.length ? `Đã tra qua: ${v.services_used.join(", ")}. ` : ""}{v.note}</p>
+      </div>
+    )}
     <div className="rounded-xl border border-slate-200 p-3 text-sm">
       <h3 className="font-bold text-slate-900">Tra “chính chủ” và tự xác minh</h3>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-600">{r.self_check.map((x) => <li key={x}>{x}</li>)}</ul>
+    </div>
     </div>
   );
 }

@@ -22,6 +22,14 @@ services:
         value: "https://safe-bank-ai-six.vercel.app,http://localhost:3000"
       - key: GOOGLE_SAFE_BROWSING_KEY   # (tùy chọn) danh tiếng website
         sync: false
+      - key: TWILIO_ACCOUNT_SID   # (tùy chọn, trả phí) Twilio Lookup – loại số di động/cố định/VoIP
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: IPQS_API_KEY   # (tùy chọn) IPQualityScore – điểm gian lận, số ảo, bị lạm dụng
+        sync: false
+      - key: NUMVERIFY_API_KEY   # (tùy chọn) Numverify – hợp lệ, nhà mạng, loại số
+        sync: false
       - key: ADMIN_KEY   # mật khẩu trang Quản trị (tải tài liệu, huấn luyện lại)
         sync: false
       - key: SUPABASE_URL
