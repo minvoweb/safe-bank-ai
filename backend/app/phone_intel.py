@@ -87,10 +87,17 @@ def ipqs(num: str) -> dict:
     try:
         d = _get(f"https://www.ipqualityscore.com/api/json/phone/{IPQS_KEY}/{urllib.parse.quote(num)}?country[]=VN&strictness=1")
         if not d.get("success", False):
-            return {"ok": False, "configured": True, "error": str(d.get("message", "lỗi"))[:80]}
+            msg = str(d.get("message", "lỗi"))
+            if "credit" in msg.lower():
+                msg = "tài khoản IPQualityScore đã hết lượt tra hoặc gói hiện tại chưa có lượt tra số điện thoại"
+            elif "key" in msg.lower():
+                msg = "khóa IPQualityScore không hợp lệ"
+            return {"ok": False, "configured": True, "error": msg[:120]}
         return {"ok": True, "configured": True, "valid": d.get("valid"), "active": d.get("active"), "fraud_score": d.get("fraud_score"),
                 "recent_abuse": d.get("recent_abuse"), "voip": d.get("VOIP"), "prepaid": d.get("prepaid"), "risky": d.get("risky"),
                 "line_type": d.get("line_type"), "carrier": d.get("carrier"), "spammer": d.get("spammer")}
+    except ValueError:
+        return {"ok": False, "configured": True, "error": "IPQualityScore trả về dữ liệu không đọc được"}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "configured": True, "error": type(e).__name__}
 
@@ -139,6 +146,8 @@ def verification(kind: str, info: dict, ext: dict, db_checked: bool, db_hits: in
         row("validity", "Số hợp lệ", "Hợp lệ" if api_valid else "Không hợp lệ", src_valid, "verified" if api_valid else "suspicious", 20)
     elif kind == "invalid":
         row("validity", "Số hợp lệ", info.get("Loại số", "Không hợp lệ"), "Quy hoạch đầu số Việt Nam", "suspicious", 15)
+    elif kind == "international":
+        row("validity", "Số hợp lệ", "Số quốc tế – không kiểm tra được theo quy hoạch đầu số Việt Nam", "—", "unverified", 5)
     else:
         row("validity", "Số hợp lệ", "Đúng định dạng", "Quy hoạch đầu số Việt Nam", "verified", 15)
     # 2. Nhà mạng
