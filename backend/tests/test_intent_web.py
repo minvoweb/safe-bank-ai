@@ -121,7 +121,7 @@ def test_website_three_labels_and_feeds():
     r = lookup.check_website("1ship.vn")  # có trong Phishing.Database
     assert r["web_label"]["key"] == "phishing" and r["dataset_row"]["in_phishing_feed"]
     r = lookup.check_website("http://vietcombank-hotro-xacthuc.top/login")
-    assert r["web_label"]["key"] == "suspicious"
+    assert r["web_label"]["key"] == "suspicious" and r["risk"]["score"] >= 25  # đáng nghi vẫn cộng điểm (PQ 16/12)
     for k in ("url", "domain", "ssl_status", "domain_age", "brand_similarity", "redirect_count", "form_detected",
               "official_domain_match", "label", "evidence_source"):
         assert k in r["dataset_row"]

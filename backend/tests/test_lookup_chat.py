@@ -222,7 +222,16 @@ def test_phone_verification_scores_and_optional_services(monkeypatch):
                                                                    "recent_abuse": True, "VOIP": True, "line_type": "VOIP", "carrier": "Ví dụ VoIP"})
     r = lookup.check_phone("0912345678", "Alo, tôi là nhân viên ngân hàng Vietcombank, tài khoản của anh bị khóa")
     v = r["phone_verification"]
-    assert v["voip"] and "IPQualityScore" in v["services_used"]
+    assert v["voip"] and "IPQualityScore" in v["services_used"] and r["risk"]["score"] >= 25
     rows = {x["id"]: x["s"] for x in r["risk"]["rows"]}
     assert rows["impersonation"] >= 3 and rows["report_history"] >= 2
     assert next(x for x in v["rows"] if x["key"] == "spam")["status"] == "suspicious"
+
+
+
+def test_phone_voip_alone_adds_points(monkeypatch):
+    from app import lookup, phone_intel
+    monkeypatch.setattr(phone_intel, "IPQS_KEY", "k")
+    monkeypatch.setattr(phone_intel, "_get", lambda url, *a, **k: {"success": True, "valid": True, "fraud_score": 30, "VOIP": True, "line_type": "VOIP"})
+    r = lookup.check_phone("0912345678")
+    assert r["risk"]["score"] >= 25 and r["risk"]["floor"]

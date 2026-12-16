@@ -231,6 +231,10 @@ def check_phone(phone: str, context: str = ""):
             rk.hit("impersonation", 3, "Người gọi xưng là tổ chức nhưng số là VoIP / số ảo thuê qua Internet – ngân hàng, cơ quan không gọi bằng số loại này.",
                    p, source="Loại số (dịch vụ tra cứu)", tier="expert")
         other.append({"message": "Số là VoIP / số ảo (gọi qua Internet, dễ thuê và bỏ). Đây chỉ là dấu hiệu phụ, không tự nó chứng minh lừa đảo.", "evidence": p})
+        rk.floor(25, "số là VoIP / số ảo (theo dịch vụ tra cứu loại số)")
+    if ext["twilio"].get("ok") and ext["twilio"].get("sim_swap_recent"):
+        other.append({"message": "Số này vừa được thay SIM gần đây – có thể đã bị chiếm số. Xác minh lại qua kênh khác trước khi tin.", "evidence": p})
+        rk.floor(25, "số vừa thay SIM gần đây (Twilio SIM Swap)")
     info["Đăng ký chính chủ"] = "Không tra được với số của người khác (xem hướng dẫn bên dưới)"
     info["Uy tín nhà mạng"] = ("Mọi nhà mạng trong danh sách đều được Nhà nước cấp phép; nhà mạng không quyết định số đó có lừa đảo hay không"
                                if kind == "mobile" else "Không áp dụng")
@@ -1219,6 +1223,10 @@ def check_website(url: str):
         info["Mức độ phổ biến"] = "Thuộc top 50.000 website (Chrome UX Report)"
     elif webfeeds.available()["popular"]:
         info["Mức độ phổ biến"] = "Không thuộc top 50.000 website phổ biến (không có nghĩa là lừa đảo)"
+    # PQ 16/12: website "Đáng nghi" vẫn phải cộng điểm – có dấu hiệu mức 2 trở lên thì điểm không thấp hơn mức Trung bình (25)
+    sus = [c for c, row in rk.rows.items() if (row.get("s") or 0) >= 2 and c != "phishing_feed"]
+    if sus and not official:
+        rk.floor(25, "website có dấu hiệu đáng nghi (" + ", ".join(rk.rows[c].get("label", c) for c in sus[:3]) + ")")
     out = _finish("website_check", rk, sf + url_safe, db_res, {"info": info, "report_history": history, "reputation": reps},
                   valid, ownership, limits, safety_verified=safety_ok)
     out["web_label"] = web_label(out, official=official, listed=bool(feed_listed or any(r.get("listed") for r in reps) or db_res["verified"]),
