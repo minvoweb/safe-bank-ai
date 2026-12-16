@@ -14,7 +14,7 @@ import time
 import urllib.request
 from difflib import SequenceMatcher
 
-from . import social_trust, emailauth, intent, net, reports, reputation, webcheck
+from . import social_trust, webfeeds, emailauth, intent, net, reports, reputation, webcheck
 from .analyzers import _s_from, analyze_message, content_criteria as _content_criteria, level_of, scenario_floor
 from .data_gen import LEGIT_DOMAINS
 from .risk_engine import Risk, apply, now_iso
@@ -1136,6 +1136,14 @@ def check_website(url: str):
             rk.hit("phishing_feed", 4, f"{r['source']}: {r['result']}.", full[:100], source=r["source"], tier="expert", updated_at=r.get("updated_at"))
             rk.emergency(f"Website nằm trong danh sách phishing/mã độc của {r['source']}")
     ok_srcs = [r["source"] for r in reps if r.get("ok")]
+    feed_listed = webfeeds.phishing_listed(host)
+    if feed_listed:
+        rk.hit("phishing_feed", 4, "Tên miền có trong danh sách website phishing đang hoạt động (dữ liệu cộng đồng an ninh mạng).", host,
+               source=webfeeds.PHISH_SOURCE, tier="expert")
+        rk.emergency("Website nằm trong danh sách phishing của Phishing.Database")
+    if webfeeds.available()["phish"]:
+        ok_srcs.append("Phishing.Database (ngoại tuyến)")
+    is_popular = webfeeds.popular(host)
     if rk.s_of("phishing_feed") is None:
         if ok_srcs:
             rk.checked("phishing_feed", "Không có trong danh sách cảnh báo", source=", ".join(ok_srcs), tier="expert")
@@ -1143,6 +1151,7 @@ def check_website(url: str):
             rk.unknown("phishing_feed", "Chưa tra được nguồn danh tiếng bên ngoài (" + "; ".join(f"{r['source']}: {r['result']}" for r in reps) + ").")
     s, sig, sf, info = par["web"] or (0.0, [], [], {"Tên miền": host, "Nội dung trang": "Không đọc được: quá thời gian chờ"})
     official = info.pop("_official", False)
+    feats = info.pop("_features", None) or {"domain": webcheck.registrable(host), "official_domain_match": official}
     content_read = info.pop("_content_read", False)
     age_ok = info.pop("_age_ok", False)
     for x in sig:
@@ -1153,6 +1162,14 @@ def check_website(url: str):
     reasons, url_safe = explain_url(full)
     for r in reasons:
         rk.hit("suspicious_domain", 2, r, host, source="Phân tích cấu trúc URL")
+    brand_sim, brand_ref = 0.0, ""
+    for legit in LEGIT_DOMAINS:
+        name, dn = legit.split(".")[0], webcheck.registrable(host).split(".")[0]
+        r_ = SequenceMatcher(None, dn, name).ratio() if len(name) >= 4 else 0.0
+        if dn == name or (name in dn and len(name) >= 5):
+            r_ = max(r_, 0.9 if dn != name else 1.0)
+        if r_ > brand_sim:
+            brand_sim, brand_ref = r_, legit
     for legit in LEGIT_DOMAINS:
         name, dn = legit.split(".")[0], webcheck.registrable(host).split(".")[0]
         if dn != name and len(name) >= 5 and SequenceMatcher(None, dn, name).ratio() >= 0.8:
@@ -1182,5 +1199,44 @@ def check_website(url: str):
     limits = ["Google Safe Browsing chỉ chạy khi cấu hình khóa API; OpenPhish là danh sách cộng đồng, có độ trễ.",
               "Website mới tạo có thể chưa kịp vào danh sách cảnh báo nào – không có trong danh sách KHÔNG có nghĩa là an toàn.",
               "Danh sách cảnh báo nội bộ trong bản demo là dữ liệu mẫu."]
-    return _finish("website_check", rk, sf + url_safe, db_res, {"info": info, "report_history": history, "reputation": reps},
-                   valid, ownership, limits, safety_verified=safety_ok)
+    if is_popular and not feed_listed:
+        sf = sf + ["Tên miền thuộc nhóm 50.000 website được truy cập nhiều nhất (Chrome UX Report) – bằng chứng phụ, không bảo đảm an toàn."]
+        info["Mức độ phổ biến"] = "Thuộc top 50.000 website (Chrome UX Report)"
+    elif webfeeds.available()["popular"]:
+        info["Mức độ phổ biến"] = "Không thuộc top 50.000 website phổ biến (không có nghĩa là lừa đảo)"
+    out = _finish("website_check", rk, sf + url_safe, db_res, {"info": info, "report_history": history, "reputation": reps},
+                  valid, ownership, limits, safety_verified=safety_ok)
+    out["web_label"] = web_label(out, official=official, listed=bool(feed_listed or any(r.get("listed") for r in reps) or db_res["verified"]),
+                                 popular=is_popular, sources=ok_srcs)
+    feats.update({"url": full, "brand_similarity": round(brand_sim, 2), "brand_reference": brand_ref if brand_sim >= 0.6 else "",
+                  "popular_top50k": is_popular, "in_phishing_feed": bool(feed_listed),
+                  "label": out["web_label"]["code"], "evidence_source": out["web_label"]["evidence_source"]})
+    out["dataset_row"] = feats
+    return out
+
+
+WEB_LABELS = {
+    0: ("legitimate", "Hợp pháp", "Tên miền chính thức đã được xác minh và không nằm trong danh sách cảnh báo nào."),
+    1: ("suspicious", "Đáng nghi", "Có dấu hiệu bất thường nhưng chưa đủ bằng chứng kết luận lừa đảo – cần kiểm tra thêm trước khi nhập thông tin hay chuyển tiền."),
+    2: ("phishing", "Lừa đảo (đã có trong danh sách cảnh báo)", "Website nằm trong danh sách phishing / cảnh báo đã được xác minh. Không nhập bất kỳ thông tin nào."),
+    -1: ("insufficient", "Chưa đủ bằng chứng", "Không thấy dấu hiệu bất thường, nhưng cũng chưa có bằng chứng xác minh đây là website chính thức. Không có trong danh sách cảnh báo KHÔNG có nghĩa là an toàn."),
+}
+
+
+def web_label(res: dict, official: bool, listed: bool, popular: bool, sources: list[str]) -> dict:
+    """Nhãn 3 lớp theo đặc tả bộ dữ liệu website (0 hợp pháp / 1 đáng nghi / 2 lừa đảo) + trạng thái chưa đủ bằng chứng.
+    - 2 chỉ khi có trong danh sách cảnh báo đã xác minh (không suy đoán).
+    - 0 chỉ khi là tên miền chính thức đã biết và không bị liệt kê (HTTPS hay phổ biến KHÔNG đủ để kết luận hợp pháp).
+    - 1 khi điểm rủi ro ≥ 25 hoặc có dấu hiệu mức 2 trở lên."""
+    score = res["risk"]["score"]
+    strong = any((row.get("s") or 0) >= 2 for row in res["risk"]["rows"])
+    if listed:
+        code, ev = 2, "Danh sách cảnh báo: " + (", ".join(sources) or "đã xác minh")
+    elif official and score < 25:
+        code, ev = 0, "Danh sách tên miền chính thức đã biết (ngân hàng, cơ quan nhà nước, TMĐT)"
+    elif score >= 25 or strong:
+        code, ev = 1, "Phân tích kỹ thuật: tên miền, SSL, chuyển hướng, nội dung trang, cấu trúc URL"
+    else:
+        code, ev = -1, "Không có trong danh sách cảnh báo đã tra (" + (", ".join(sources) or "không tra được nguồn nào") + ")" + ("; tên miền phổ biến" if popular else "")
+    k, name, text = WEB_LABELS[code]
+    return {"code": code, "key": k, "label": name, "text": text, "evidence_source": ev}

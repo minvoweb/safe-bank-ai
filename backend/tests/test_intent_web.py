@@ -110,3 +110,18 @@ def test_llm_intent_parses_and_drops_fake_quotes(monkeypatch):
     r = intent.analyze("Chúc mừng chị trúng xe máy, chị chỉ cần đóng trước 10% thuế là bên em giao xe", "call")
     assert r["engine"].startswith("Groq") and r["score"] == 0.88 and r["evidence"] == ["đóng trước 10% thuế"]
     assert r["matches"][0]["id"] == "K07" and r["assessment"]
+
+
+def test_website_three_labels_and_feeds():
+    from app import lookup, webfeeds
+    assert webfeeds.available() == {"phish": True, "popular": True}
+    assert webfeeds.popular("www.google.com") and not webfeeds.phishing_listed("google.com")
+    r = lookup.check_website("https://vietcombank.com.vn")
+    assert r["web_label"]["key"] == "legitimate" and r["dataset_row"]["official_domain_match"] is True
+    r = lookup.check_website("1ship.vn")  # có trong Phishing.Database
+    assert r["web_label"]["key"] == "phishing" and r["dataset_row"]["in_phishing_feed"]
+    r = lookup.check_website("http://vietcombank-hotro-xacthuc.top/login")
+    assert r["web_label"]["key"] == "suspicious"
+    for k in ("url", "domain", "ssl_status", "domain_age", "brand_similarity", "redirect_count", "form_detected",
+              "official_domain_match", "label", "evidence_source"):
+        assert k in r["dataset_row"]

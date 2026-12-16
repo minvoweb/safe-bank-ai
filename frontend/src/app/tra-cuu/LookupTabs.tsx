@@ -360,7 +360,8 @@ export default function LookupTabs() {
         {result ? (
           <RiskResultView
             result={result}
-            extra={(result as SocialExtra).breakdown ? <SocialPanel r={result as SocialExtra} />
+            extra={(result as WebExtra).web_label ? <WebPanel r={result as WebExtra} />
+              : (result as SocialExtra).breakdown ? <SocialPanel r={result as SocialExtra} />
               : (result as PhoneExtra).self_check ? <PhonePanel r={result as PhoneExtra} /> : undefined}
           />
         ) : (
@@ -368,6 +369,53 @@ export default function LookupTabs() {
         )}
       </div>
     </>
+  );
+}
+
+type WebExtra = RiskResult & {
+  web_label: { code: number; key: string; label: string; text: string; evidence_source: string };
+  dataset_row: Record<string, string | number | boolean | string[] | null>;
+};
+
+const ROW_LABELS: [string, string][] = [
+  ["domain", "Tên miền"], ["ssl_status", "Chứng chỉ SSL"], ["domain_age", "Tuổi tên miền (ngày)"], ["redirect_count", "Số lần chuyển hướng"],
+  ["form_detected", "Có ô nhập thông tin nhạy cảm"], ["brand_similarity", "Giống tên miền thương hiệu"], ["official_domain_match", "Khớp tên miền chính thức"],
+  ["popular_top50k", "Thuộc top 50.000 website"], ["in_phishing_feed", "Có trong danh sách phishing"],
+];
+const SSL_TEXT: Record<string, string> = { valid_org: "Hợp lệ, có xác thực tổ chức", valid: "Hợp lệ (chỉ xác thực tên miền)", invalid: "Không hợp lệ", no_https: "Không có HTTPS" };
+
+function fmtCell(k: string, v: string | number | boolean | string[] | null | undefined, row: WebExtra["dataset_row"]) {
+  if (v === null || v === undefined || v === "") return "Không tra được";
+  if (k === "ssl_status") return SSL_TEXT[String(v)] ?? String(v);
+  if (typeof v === "boolean") return v ? "Có" : "Không";
+  if (k === "brand_similarity") return `${Math.round(Number(v) * 100)}%${row.brand_reference ? ` (so với ${row.brand_reference})` : ""}`;
+  return Array.isArray(v) ? v.join(", ") : String(v);
+}
+
+function WebPanel({ r }: { r: WebExtra }) {
+  const l = r.web_label;
+  const tone = l.code === 2 ? "border-red-300 bg-red-50 text-red-800" : l.code === 1 ? "border-amber-300 bg-amber-50 text-amber-900"
+    : l.code === 0 ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-slate-300 bg-slate-50 text-slate-800";
+  return (
+    <div className="space-y-3">
+      <div className={`rounded-xl border p-3 ${tone}`}>
+        <div className="text-xs font-semibold uppercase tracking-wide opacity-70">Phân loại website</div>
+        <div className="text-lg font-bold">{l.label}</div>
+        <p className="mt-1 text-sm">{l.text}</p>
+        <p className="mt-1 text-xs opacity-80">Căn cứ: {l.evidence_source}</p>
+      </div>
+      <details className="rounded-xl border border-slate-200 p-3 text-sm">
+        <summary className="cursor-pointer font-semibold text-slate-700">Hồ sơ kỹ thuật của website</summary>
+        <table className="mt-2 w-full text-xs">
+          <tbody>
+            {ROW_LABELS.map(([k, name]) => (
+              <tr key={k} className="border-t border-slate-100"><td className="py-1 pr-2 text-slate-500">{name}</td><td className="py-1 text-slate-800">{fmtCell(k, r.dataset_row[k], r.dataset_row)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-2 text-xs text-slate-500">HTTPS hay website phổ biến KHÔNG có nghĩa là website thật. Không có trong danh sách cảnh báo cũng KHÔNG có nghĩa là an toàn.</p>
+      </details>
+    </div>
   );
 }
 

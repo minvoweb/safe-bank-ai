@@ -160,21 +160,22 @@ def main():
 
     print("3) Mô hình đường link...")
     udf = _maybe_merge(gen_url_dataset(), "urls_real.csv")
-    ext_p = os.path.join(EXT_DIR, "urls_sample.jsonl")
-    if os.path.exists(ext_p):  # một phần nhỏ URL thật có nhãn (xem data/external/NGUON.md)
-        ext = pd.read_json(ext_p, lines=True)
+    ext_files = [os.path.join(EXT_DIR, n) for n in ("urls_sample.jsonl", "urls_phishdb_sample.jsonl") if os.path.exists(os.path.join(EXT_DIR, n))]
+    if ext_files:  # một phần nhỏ URL thật có nhãn (xem data/external/NGUON.md)
+        # Phishing.Database chỉ lấy 1.500 URL để không lệch lớp (thử 0/1.000/1.500/3.000: 1.500 + cân bằng lớp ít báo nhầm nhất)
+        ext = pd.concat([pd.read_json(p, lines=True).head(1500 if "phishdb" in p else None) for p in ext_files], ignore_index=True)
         print(f"  + Thêm {len(ext)} URL thật có nhãn từ bộ dữ liệu bên ngoài")
         udf = pd.concat([udf, ext[["url", "label"]]], ignore_index=True)
     X = np.array([url_features(u) for u in udf["url"]])
     Xtr, Xte, ytr, yte = train_test_split(X, udf["label"], test_size=0.2, random_state=0, stratify=udf["label"])
-    rf = RandomForestClassifier(n_estimators=200, max_depth=10, min_samples_leaf=3, random_state=0).fit(Xtr, ytr)
+    rf = RandomForestClassifier(n_estimators=200, max_depth=10, min_samples_leaf=3, random_state=0, class_weight="balanced").fit(Xtr, ytr)
     proba = rf.predict_proba(Xte)[:, 1]
     report["url"] = _metrics(yte, (proba >= 0.5).astype(int), proba)
     report["url"].update(n_train=len(Xtr), n_test=len(Xte), model="Random Forest trên 12 đặc trưng URL")
     joblib.dump(rf, os.path.join(MODEL_DIR, "url_model.joblib"))
-    te_p = os.path.join(EXT_DIR, "urls_test.jsonl")
-    if os.path.exists(te_p):
-        te = pd.read_json(te_p, lines=True)
+    te_files = [os.path.join(EXT_DIR, n) for n in ("urls_test.jsonl", "urls_phishdb_test.jsonl") if os.path.exists(os.path.join(EXT_DIR, n))]
+    if te_files:
+        te = pd.concat([pd.read_json(p, lines=True) for p in te_files], ignore_index=True)
         report["url_external_test"] = {}
         for src, g in te.groupby("source"):
             pr = rf.predict_proba(np.array([url_features(u) for u in g["url"]]))[:, 1]

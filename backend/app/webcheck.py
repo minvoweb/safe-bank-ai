@@ -304,6 +304,20 @@ def evaluate(url: str) -> tuple[float, list[dict], list[str], dict]:
     else:
         info["Nội dung trang"] = "Không đọc được: " + (r.get("fetch_error") or "không phải trang HTML")
     info["_official"] = official
+    # Bản ghi đặc trưng theo đặc tả bộ dữ liệu (docs/DATASET_WEBSITE.md); None = không tra được
+    info["_features"] = {
+        "domain": d,
+        "ssl_status": "valid_org" if tls.get("ok") and tls.get("org_validated") else "valid" if tls.get("ok")
+                      else "invalid" if tls.get("invalid") else "no_https",
+        "domain_age": age.get("age_days") if age.get("ok") else None,
+        "first_cert_age": crt.get("age_days") if crt.get("ok") else None,
+        "redirect_count": max(0, len(chain) - 1) if r.get("fetch_ok") or chain else None,
+        "cross_domain_redirect": bool(len(chain) > 1 and registrable(r["final_host"]) != d) if chain else None,
+        "form_detected": (bool(c["sensitive_fields"]) or bool(c["external_form"])) if c else None,
+        "sensitive_fields": list(c["sensitive_fields"]) if c else None,
+        "brand_mentioned": (c["brands"][0][0] if c["brands"] else "") if c else None,
+        "official_domain_match": official,
+    }
     info["_content_read"] = bool(c)
     info["_age_ok"] = bool(age.get("ok"))
     if official:
