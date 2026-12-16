@@ -69,14 +69,23 @@ const PLAIN = {
   high: "Không chuyển tiền, không đọc mã OTP, không bấm link. Hãy hỏi người thân hoặc gọi tổng đài ngân hàng (số in sau thẻ).",
 } as const;
 
+const QUIET = { bar: "bg-sky-500", badge: "bg-sky-50 text-sky-800 border-sky-200", title: "Chưa thấy dấu hiệu đáng ngờ", icon: "i" };
+const QUIET_PLAIN = "Chưa thấy dấu hiệu đáng ngờ nào. Hệ thống chỉ chưa có đủ thông tin để kết luận chắc chắn, vì bạn chưa nhập nội dung người này nói hay nhắn.";
+const QUIET_STEPS = [
+  "Nếu người này đòi chuyển tiền, đọc mã OTP hay cài ứng dụng: hãy nhập nội dung họ nói vào ô bên trái để kiểm tra kỹ hơn.",
+  "Không cung cấp OTP, mật khẩu cho bất kỳ ai, kể cả người xưng là ngân hàng hay công an.",
+];
+
 export default function RiskResultView({ result, extra, titles, plain }: {
   result: RiskResult; extra?: React.ReactNode; titles?: Record<"low" | "medium" | "high", string>;
   plain?: Partial<Record<"low" | "medium" | "high", string>>;
 }) {
-  const s = STYLE[result.level_code];
   const pct = result.risk ? Math.round(result.risk.score) : Math.round(result.score * 100);
   const urgent = !!result.risk?.emergency.length;
-  const steps = result.advice.filter((a) => !a.startsWith("CẢNH BÁO KHẨN CẤP"));
+  // Thiếu dữ liệu nhưng điểm 0, không có dấu hiệu nào → không hiện cảnh báo màu cam, chỉ nhắc nhập thêm nội dung
+  const quiet = result.level_code === "medium" && pct === 0 && !urgent && result.signals.length === 0;
+  const s = quiet ? QUIET : STYLE[result.level_code];
+  const steps = quiet ? QUIET_STEPS : result.advice.filter((a) => !a.startsWith("CẢNH BÁO KHẨN CẤP"));
   return (
     <div className="card overflow-hidden" data-testid="risk-result">
       <div className={`flex flex-wrap items-center justify-between gap-4 border-b p-6 ${urgent ? "border-red-200 bg-red-50" : "border-slate-100"}`}>
@@ -85,16 +94,16 @@ export default function RiskResultView({ result, extra, titles, plain }: {
           <div>
             <p className="text-sm text-slate-500">Kết quả kiểm tra</p>
             <p className="text-2xl font-extrabold leading-tight text-slate-900">
-              {urgent ? "DỪNG LẠI – có dấu hiệu lừa đảo nguy hiểm" : titles?.[result.level_code] ?? s.title}
+              {urgent ? "DỪNG LẠI – có dấu hiệu lừa đảo nguy hiểm" : quiet ? s.title : titles?.[result.level_code] ?? s.title}
             </p>
           </div>
         </div>
-        <RiskBadge code={result.level_code} label={result.level} />
+        {quiet ? <span className={`rounded-full border px-3 py-1 text-sm font-bold ${s.badge}`}>{result.level}</span> : <RiskBadge code={result.level_code} label={result.level} />}
       </div>
 
       <div className="space-y-6 p-6">
-        <div className={`rounded-2xl border-2 p-5 ${result.level_code === "high" ? "border-red-300 bg-red-50" : result.level_code === "medium" ? "border-amber-300 bg-amber-50" : "border-emerald-300 bg-emerald-50"}`} data-testid="plain-summary">
-          <p className="text-lg font-semibold leading-relaxed text-slate-900">{plain?.[result.level_code] ?? PLAIN[result.level_code]}</p>
+        <div className={`rounded-2xl border-2 p-5 ${quiet ? "border-sky-200 bg-sky-50" : result.level_code === "high" ? "border-red-300 bg-red-50" : result.level_code === "medium" ? "border-amber-300 bg-amber-50" : "border-emerald-300 bg-emerald-50"}`} data-testid="plain-summary">
+          <p className="text-lg font-semibold leading-relaxed text-slate-900">{quiet ? QUIET_PLAIN : plain?.[result.level_code] ?? PLAIN[result.level_code]}</p>
           {result.scenario_label && (
             <p className="mt-2 text-base text-slate-800" data-testid="scenario-label">
               <span className="font-semibold">Giống kiểu lừa đảo: </span>{result.scenario_label}
