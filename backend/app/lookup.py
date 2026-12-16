@@ -1229,8 +1229,9 @@ def check_website(url: str):
         rk.floor(25, "website có dấu hiệu đáng nghi (" + ", ".join(rk.rows[c].get("label", c) for c in sus[:3]) + ")")
     out = _finish("website_check", rk, sf + url_safe, db_res, {"info": info, "report_history": history, "reputation": reps},
                   valid, ownership, limits, safety_verified=safety_ok)
-    out["web_label"] = web_label(out, official=official, listed=bool(feed_listed or any(r.get("listed") for r in reps) or db_res["verified"]),
-                                 popular=is_popular, sources=ok_srcs)
+    listed_by = [r["source"] for r in reps if r.get("listed")] + (["Phishing.Database (ngoại tuyến)"] if feed_listed else []) + \
+        (["Danh sách cảnh báo nội bộ (dữ liệu mẫu)"] if db_res["verified"] else [])
+    out["web_label"] = web_label(out, official=official, listed=bool(listed_by), popular=is_popular, sources=ok_srcs, listed_by=listed_by)
     feats.update({"url": full, "brand_similarity": round(brand_sim, 2), "brand_reference": brand_ref if brand_sim >= 0.6 else "",
                   "popular_top50k": is_popular, "in_phishing_feed": bool(feed_listed),
                   "label": out["web_label"]["code"], "evidence_source": out["web_label"]["evidence_source"]})
@@ -1246,7 +1247,7 @@ WEB_LABELS = {
 }
 
 
-def web_label(res: dict, official: bool, listed: bool, popular: bool, sources: list[str]) -> dict:
+def web_label(res: dict, official: bool, listed: bool, popular: bool, sources: list[str], listed_by: list[str] | None = None) -> dict:
     """Nhãn 3 lớp theo đặc tả bộ dữ liệu website (0 hợp pháp / 1 đáng nghi / 2 lừa đảo) + trạng thái chưa đủ bằng chứng.
     - 2 chỉ khi có trong danh sách cảnh báo đã xác minh (không suy đoán).
     - 0 chỉ khi là tên miền chính thức đã biết và không bị liệt kê (HTTPS hay phổ biến KHÔNG đủ để kết luận hợp pháp).
@@ -1254,7 +1255,7 @@ def web_label(res: dict, official: bool, listed: bool, popular: bool, sources: l
     score = res["risk"]["score"]
     strong = any((row.get("s") or 0) >= 2 for row in res["risk"]["rows"])
     if listed:
-        code, ev = 2, "Danh sách cảnh báo: " + (", ".join(sources) or "đã xác minh")
+        code, ev = 2, "Có trong danh sách cảnh báo: " + (", ".join(listed_by or []) or "đã xác minh")
     elif official and score < 25:
         code, ev = 0, "Danh sách tên miền chính thức đã biết (ngân hàng, cơ quan nhà nước, TMĐT)"
     elif score >= 25 or strong:
