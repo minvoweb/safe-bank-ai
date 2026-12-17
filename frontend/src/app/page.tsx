@@ -123,12 +123,12 @@ export default function Home() {
       <section>
         <h2 className="text-2xl font-extrabold text-navy">Công nghệ sử dụng</h2>
         <p className="mt-1 text-slate-600">Các thành phần tạo nên SAFE BANK AI: giao diện, máy chủ, học máy, xử lý giọng nói, hình ảnh và nguồn tra cứu bên ngoài.</p>
-        <a href="/so-do-cong-nghe.webp" target="_blank" rel="noopener" className="mt-4 block overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+        <a href="/so-do-cong-nghe.webp" target="_blank" rel="noopener" className="mx-auto mt-4 block w-full overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm sm:w-[70%]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/so-do-cong-nghe.webp" width={1536} height={1024} loading="lazy" className="h-auto w-full"
             alt="Sơ đồ công nghệ SAFE BANK AI: Next.js, React, Tailwind, TypeScript (Vercel); Python, FastAPI (Render); học máy scikit-learn; Groq Whisper, PhoWhisper; Groq Vision, Community Forensics, Pillow, OpenCV; RDAP, crt.sh, OpenPhish, Google Safe Browsing, DNS, VietQR; chatbot Groq và kho tri thức; SQLite hoặc Supabase; GitHub; Claude Code" />
         </a>
-        <p className="mt-2 text-sm text-slate-500">Bấm vào ảnh để xem cỡ lớn.</p>
+        <p className="mt-2 text-center text-sm text-slate-500">Bấm vào ảnh để xem cỡ lớn.</p>
       </section>
     </div>
   );
